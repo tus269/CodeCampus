@@ -1,0 +1,42 @@
+name: CodeCampus CI & Quality Gate
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  validate:
+    name: Install, Lint, Typecheck, Test, Build & A11y Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: 1. Install dependencies
+        run: corepack enable && pnpm install --frozen-lockfile || npm install
+
+      - name: 2. Lint JSX A11y & Code Correctness
+        run: npm run lint
+
+      - name: 3. TypeScript Type Checking (tsc --noEmit)
+        run: npm run typecheck
+
+      - name: 4. Unit Testing (Vitest)
+        run: npm run test
+
+      - name: 5. Production Build & Static Prerendering
+        run: npm run build
+
+      - name: 6. Lighthouse Accessibility CI (Score >= 90)
+        run: |
+          npm install -g @lhci/cli@0.14.x
+          lhci autorun --config=.github/lighthouserc.json

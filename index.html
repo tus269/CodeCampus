@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="<!-- figma:lang -->">
+  <head>
+    <!-- figma:head-start -->
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (function() {
+        try {
+          var saved = localStorage.getItem('codecampus:theme');
+          if (saved) {
+            try {
+              var parsed = JSON.parse(saved);
+              if (parsed === 'light' || parsed === 'dark' || parsed === 'system') {
+                saved = parsed;
+              }
+            } catch (e) {}
+          }
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved = (saved === 'dark' || (saved !== 'light' && prefersDark)) ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-theme', resolved);
+        } catch (err) {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      })();
+    </script>
+    <title><!-- figma:title --></title>
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/logo.png" />
+    <meta name="description" content="Nền tảng luyện tập lập trình thuật toán và chấm bài trực tuyến phong cách học thuật Navy & Ivory kết hợp hành trình khám phá trực quan." />
+    <link rel="canonical" href="https://codecampus.edu.vn/" />
+
+    <!-- Open Graph / Facebook Meta Tags -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://codecampus.edu.vn/" />
+    <meta property="og:title" content="CodeCampus — Academic Online Judge & Push your Coding Limits" />
+    <meta property="og:description" content="Nền tảng luyện tập lập trình thuật toán và chấm bài trực tuyến phong cách học thuật Navy & Ivory kết hợp hành trình khám phá trực quan." />
+    <meta property="og:image" content="https://codecampus.edu.vn/landscape_navy_ivory-1600.webp" />
+    <meta property="og:site_name" content="CodeCampus" />
+    <meta property="og:locale" content="vi_VN" />
+
+    <!-- Twitter Card Meta Tags -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://codecampus.edu.vn/" />
+    <meta name="twitter:title" content="CodeCampus — Academic Online Judge" />
+    <meta name="twitter:description" content="Nền tảng luyện thuật toán và chấm bài trực tuyến học thuật với giao diện tối giản Navy & Ivory." />
+    <meta name="twitter:image" content="https://codecampus.edu.vn/landscape_navy_ivory-1600.webp" />
+
+    <!-- Preload Primary Self-Hosted Fonts -->
+    <link rel="preload" href="/fonts/inter-400-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/lora-600-0QIvMX1D_JOuMwr7Iw.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/jetbrains-mono-400-tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- figma:head-end -->
+  </head>
+  <body>
+    <!-- figma:body-start -->
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <!-- figma:body-end -->
+  </body>
+</html>

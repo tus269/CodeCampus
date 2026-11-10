@@ -1,0 +1,40 @@
+{
+  "name": "codecampus-online-judge",
+  "private": true,
+  "version": "1.0.0",
+  "description": "CodeCampus Online Judge Platform with SQLite Database & Gemini 1.5 Flash AI Mentor",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/prerender.mjs",
+    "preview": "vite preview",
+    "start": "node --no-warnings server/index.js",
+    "db:migrate": "node --no-warnings -e \"import('./server/db/sqlite.js').then(m => { m.initDatabase(); console.log('SQLite schema & seed migrated successfully.'); })\"",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "lint": "oxlint -c .oxlintrc.json src",
+    "typecheck": "tsc --noEmit",
+    "format": "oxfmt"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "^1.64.1",
+    "@tailwindcss/vite": "^4.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "jsdom": "^30.1.3",
+    "oxfmt": "^0.2.0",
+    "oxlint": "^1.90.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^8.0.5",
+    "vitest": "^5.0.5"
+  }
+}
