@@ -153,7 +153,18 @@ export function getSessionUser(db, req) {
     db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash)
     return null
   }
-  return { user: formatPublicUser(db, row), userRow: row, tokenHash }
+  // Stats for the public profile cost two extra queries; compute them only when a caller reads
+  // `session.user`. Most routes just need the id (`session.userId`).
+  let cachedUser
+  return {
+    userId: String(row.id),
+    get user() {
+      if (!cachedUser) cachedUser = formatPublicUser(db, row)
+      return cachedUser
+    },
+    userRow: row,
+    tokenHash,
+  }
 }
 
 export function createAuthMiddleware(

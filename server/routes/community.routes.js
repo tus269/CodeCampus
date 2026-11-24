@@ -118,7 +118,7 @@ export function createCommunityMiddleware(
     // GET /api/leaderboard — real SQLite ranking from users + distinct Accepted submissions
     if (pathname === '/api/leaderboard' && req.method === 'GET') {
       const session = getSessionUser(db, req)
-      const currentUserId = session ? Number(session.user.id) : null
+      const currentUserId = session ? Number(session.userId) : null
 
       const rows = db
         .prepare(
@@ -172,7 +172,7 @@ export function createCommunityMiddleware(
     // GET /api/community/posts
     if (pathname === '/api/community/posts' && req.method === 'GET') {
       const session = getSessionUser(db, req)
-      const currentUserId = session ? Number(session.user.id) : null
+      const currentUserId = session ? Number(session.userId) : null
       return sendJson(req, res, 200, formatPosts(currentUserId))
     }
 
@@ -241,7 +241,7 @@ export function createCommunityMiddleware(
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để bình chọn.' })
       }
       const postId = Number(voteMatch[1])
-      const userId = Number(session.user.id)
+      const userId = Number(session.userId)
       const post = db.prepare('SELECT id, upvotes FROM community_posts WHERE id = ?').get(postId)
       if (!post) {
         return sendJson(req, res, 404, { error: 'Không tìm thấy bài viết.' })
@@ -298,7 +298,7 @@ export function createCommunityMiddleware(
           .prepare(
             'INSERT INTO community_comments (post_id, user_id, author_name, content) VALUES (?, ?, ?, ?)'
           )
-          .run(postId, Number(session.user.id), authorLabel, content)
+          .run(postId, Number(session.userId), authorLabel, content)
 
         return sendJson(req, res, 201, {
           comment: {
@@ -325,7 +325,7 @@ export function createCommunityMiddleware(
       }
       return sendJson(req, res, 200, {
         authenticated: true,
-        ...getProgressForUser(session.user.id),
+        ...getProgressForUser(session.userId),
       })
     }
 
@@ -341,7 +341,7 @@ export function createCommunityMiddleware(
         if (!contestId || contestId.length > 80) {
           return sendJson(req, res, 400, { error: 'Mã kỳ thi không hợp lệ.' })
         }
-        const userId = Number(session.user.id)
+        const userId = Number(session.userId)
         const existing = db
           .prepare('SELECT 1 FROM contest_registrations WHERE user_id = ? AND contest_id = ?')
           .get(userId, contestId)
@@ -376,7 +376,7 @@ export function createCommunityMiddleware(
         if (!lessonId || lessonId.length > 80) {
           return sendJson(req, res, 400, { error: 'Mã bài học không hợp lệ.' })
         }
-        const userId = Number(session.user.id)
+        const userId = Number(session.userId)
         const existing = db
           .prepare('SELECT 1 FROM user_lesson_progress WHERE user_id = ? AND lesson_id = ?')
           .get(userId, lessonId)

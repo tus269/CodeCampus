@@ -2,7 +2,7 @@
   "name": "codecampus-online-judge",
   "private": true,
   "version": "1.0.0",
-  "description": "CodeCampus Online Judge Platform with SQLite Database & Gemini 1.5 Flash AI Mentor",
+  "description": "CodeCampus Online Judge Platform with SQLite Database & Gemini AI Mentor",
   "type": "module",
   "scripts": {
     "dev": "vite",

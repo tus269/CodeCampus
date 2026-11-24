@@ -17,7 +17,7 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
 
 - **Socratic AI Mentor (NIBI):**
   - Integrated directly into the coding workspace.
-  - Powered by Google Gemini 1.5 Flash via REST endpoints (`/api/chat`).
+  - Powered by Google Gemini via REST endpoints (`/api/chat`); the model is configurable with `GEMINI_MODEL` (default `gemini-2.5-flash`).
   - Configured with pedagogical system prompts to guide algorithmic thinking, explain edge cases, and analyze Big-O complexity without spoiling solutions.
   - Offline fallback hints when running without external API keys.
 
@@ -50,7 +50,7 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
 | :--- | :--- |
 | **Frontend** | React 19, TypeScript 5.7, Tailwind CSS v4, Vite 8 |
 | **Backend** | Node.js 22+, `node:http`, `node:sqlite` (SQLite3) |
-| **AI Integration** | Google Gemini 1.5 Flash REST API |
+| **AI Integration** | Google Gemini REST API (configurable model) |
 | **Testing** | Vitest 5, React Testing Library, jsdom, Playwright |
 | **Linting & Formatting** | oxlint, oxfmt |
 | **CI / DevOps** | GitHub Actions, Docker (Node 24 Alpine), Lighthouse CI |
@@ -65,8 +65,14 @@ CodeCampus/
 │   ├── workflows/ci.yml           # Automated CI: Install, Lint, Typecheck, Test, Build, LHCI
 │   └── lighthouserc.json          # Lighthouse accessibility threshold configurations
 ├── database/
-│   └── migrations/
-│       └── 001_add_oj_schema.sql  # Schema definition & initial seed data (QingdaoU standard)
+│   └── migrations/                # Applied once each, in order, tracked in `schema_migrations`
+│       ├── 001_add_oj_schema.sql  # Core OJ schema & initial seed data (QingdaoU standard)
+│       ├── 002_auth_and_indexes.sql            # Sessions, auth columns, indexes
+│       ├── 003_problem_test_cases.sql          # Structured sample + hidden test cases
+│       ├── 004_complete_problems_and_test_cases.sql  # Full 65-problem bank with test cases
+│       └── 005_community_progress_and_indexes.sql    # Community posts/votes/comments, progress
+├── docker/
+│   └── entrypoint.sh              # Fixes DB volume ownership, then drops to the `node` user
 ├── public/
 │   ├── fonts/                     # Local WOFF2 font files (Inter, JetBrains Mono, Lora, Pixelify)
 │   ├── favicon.svg                # Application favicon
@@ -80,9 +86,16 @@ CodeCampus/
 │   │   └── env.js                 # Zero-dependency environment variable parser
 │   ├── db/
 │   │   └── sqlite.js              # Native SQLite connection & auto-migration runner
+│   ├── judge/
+│   │   ├── evaluator.js           # Judge backends (Judge0 / local) + host-side grading
+│   │   ├── jsRunner.cjs           # JS solve() runner (shared by the worker and Judge0)
+│   │   └── jsWorker.js            # Memory-capped worker thread for local JS judging
 │   ├── routes/
+│   │   ├── auth.routes.js         # Accounts & sessions (/api/auth)
 │   │   ├── chat.routes.js         # AI Mentor API routes (/api/chat)
-│   │   └── problems.routes.js     # Problems & Submissions API routes (/api/problems)
+│   │   ├── community.routes.js    # Community, leaderboard & progress (/api/community, ...)
+│   │   └── problems.routes.js     # Problems, judge & submissions (/api/problems, /api/judge)
+│   ├── utils/                     # HTTP helpers, rate limiter, security headers, logger
 │   └── index.js                   # Unified Fullstack HTTP server & Static SPA host
 ├── src/
 │   ├── components/
@@ -138,6 +151,23 @@ Available environment variables:
 | `PORT` | `3001` | Port for the unified backend server and API endpoints |
 | `DB_PATH` | `./database/oj.sqlite` | Filepath for the SQLite database instance |
 | `GEMINI_API_KEY` | *(Optional)* | Google Gemini API key for live AI Mentor suggestions. If omitted, the platform uses intelligent contextual fallback hints. |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model id used by the AI Mentor |
+| `ALLOWED_ORIGINS` | prod: `https://codecampus.edu.vn` | Comma-separated CORS allowlist (`*` is ignored) |
+| `HSTS_MAX_AGE` | `300` | HSTS `max-age` in seconds |
+| `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Judge0 endpoint for isolated grading. **Required in production** unless `ALLOW_UNSAFE_LOCAL_JUDGE=true` |
+| `ALLOW_UNSAFE_LOCAL_JUDGE` | `false` | Allow in-process JS/Python judging when `NODE_ENV=production`. These sandboxes are **not** a security boundary |
+| `TRUST_PROXY` | `false` | Read the client IP from `X-Forwarded-For` (rightmost hop). Enable only behind your own reverse proxy |
+| `MIGRATIONS_DIR` | `./database/migrations` | Where SQL migrations are read from (the Docker image uses `/app/migrations`) |
+
+### Judge modes
+
+| Mode | When | Languages |
+| :--- | :--- | :--- |
+| `judge0` | `JUDGE0_API_URL` is set | Python 3, JavaScript (all sample + hidden cases, graded on the server) |
+| `sandbox-vm` / `python-sandbox` | Development, or production with `ALLOW_UNSAFE_LOCAL_JUDGE=true` | JavaScript (memory-capped worker thread), Python 3 (`python -I` subprocess) |
+| `disabled` | Production without Judge0 | Judge endpoints answer `503` |
+
+C++17 and Java do not have a `solve()` harness yet: submissions in those languages are rejected with `422` (local mode still reports real C++ compile errors).
 
 ---
 
@@ -221,13 +251,17 @@ docker build -t codecampus:latest .
 docker run -d -p 3001:3001 --name codecampus-app codecampus:latest
 ```
 
-The Docker container utilizes a multi-stage Alpine build, creating a lightweight, hardened production container that runs the unified server.
+The image is a two-stage Alpine build: dependencies and the frontend are built in the first stage; the runtime stage only contains `server/`, `dist/` and the migrations, and runs as the unprivileged `node` user.
+
+- **Persistent data:** mount a volume on `/app/database` (e.g. `-v codecampus-data:/app/database`). Migrations live in `/app/migrations`, outside the volume, so new migrations from a newer image are always applied.
+- **Judging:** set `JUDGE0_API_URL` (and `JUDGE0_API_KEY` if needed). Without it, judge endpoints answer `503`. To use the unsafe local judge anyway, build with `--build-arg INSTALL_PYTHON=true` and run with `-e ALLOW_UNSAFE_LOCAL_JUDGE=true`.
+- **Behind a reverse proxy:** add `-e TRUST_PROXY=true` so rate limits use the real client IP.
 
 ---
 
 ## Future Improvements
 
-1. **Sandboxed Code Execution Engine:** Integrate an isolated container execution runner (e.g., Isolate, WebAssembly, or microVMs) to safely execute and benchmark user code with memory and CPU constraints.
+1. **C++17 / Java harnesses:** Generate per-problem `solve()` wrappers (typed signatures) so compiled languages can be graded through Judge0.
 2. **Real-time Live Contest Socket:** Implement WebSocket broadcasting for live scoreboard updates and real-time contest announcements.
 3. **OAuth Authentication:** Provide sign-in integrations with GitHub and Google alongside the existing local session system.
 4. **Additional Compilers & Languages:** Expand the judge workspace to support Rust, Go, Java, and C#.

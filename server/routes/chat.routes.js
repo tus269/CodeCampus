@@ -36,11 +36,11 @@ export async function processChatTurn(
     .prepare('SELECT id, title, description, difficulty FROM problems WHERE id = ?')
     .get(pid)
 
-  if (userId && !existingProblem) {
-    db.prepare(
-      `INSERT OR IGNORE INTO problems (id, _id, slug, title, description, input_description, output_description, samples, difficulty)
-       VALUES (?, ?, ?, ?, ?, '-', '-', '[]', 'Easy')`
-    ).run(pid, `OJ-00${pid}`, `problem-${pid}`, `Problem #${pid}`, `Bài tập #${pid}`)
+  if (!existingProblem) {
+    // Never auto-create problems from client input.
+    const err = new Error('Không tìm thấy bài tập.')
+    err.status = 404
+    throw err
   }
 
   if (userId) {
@@ -49,11 +49,9 @@ export async function processChatTurn(
     ).run(pid, Number(userId), 'user', trimmedMsg)
   }
 
-  const problemContext = existingProblem
-    ? `Bài tập: "${existingProblem.title}" (${existingProblem.difficulty}). Mô tả: ${existingProblem.description}`
-    : `Bài tập ID #${pid}`
+  const problemContext = `Bài tập: "${existingProblem.title}" (${existingProblem.difficulty}). Mô tả: ${existingProblem.description}`
 
-  const { geminiApiKey } = getEnvConfig()
+  const { geminiApiKey, geminiModel } = getEnvConfig()
   let reply = ''
 
   if (!geminiApiKey || geminiApiKey === 'your_gemini_api_key_here') {
@@ -76,11 +74,13 @@ export async function processChatTurn(
       },
     ]
 
+    // Key goes in a header, not the query string, so it never lands in proxy/access logs.
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiApiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiApiKey },
+        signal: AbortSignal.timeout(20_000),
         body: JSON.stringify({
           systemInstruction: {
             parts: [{ text: SYSTEM_PROMPT }],
@@ -133,7 +133,7 @@ export function createChatMiddleware(
     }
 
     const session = getSessionUser(db, req)
-    const userId = session ? Number(session.user.id) : null
+    const userId = session ? Number(session.userId) : null
 
     if (req.method === 'GET') {
       const problemId = urlObj.searchParams.get('problem_id') || 2

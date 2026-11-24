@@ -38,7 +38,12 @@ export function initDatabase(customDbPath) {
       .map((row) => String(row.filename))
   )
 
-  const migrationsDir = path.resolve(process.cwd(), './database/migrations')
+  // MIGRATIONS_DIR lets containers keep migrations outside the persistent DB volume, so a mounted
+  // volume can never hide migrations shipped with a newer image.
+  const migrationsDir = path.resolve(
+    process.cwd(),
+    process.env.MIGRATIONS_DIR || './database/migrations'
+  )
   if (fs.existsSync(migrationsDir)) {
     const sqlFiles = fs
       .readdirSync(migrationsDir)

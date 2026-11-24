@@ -54,7 +54,7 @@ export type ProblemDetail = {
   hint: LocalizedText
 }
 
-/** Tin nhắn trao đổi với trợ lý AI Mentor (Gemini 1.5 Flash) */
+/** Tin nhắn trao đổi với trợ lý AI Mentor (Gemini) */
 export type ChatEntry = {
   id?: number
   role: 'user' | 'assistant'

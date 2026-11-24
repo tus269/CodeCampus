@@ -23,10 +23,16 @@ export function createProblemsMiddleware(
   const judgeQueue = createJudgeQueue({ concurrency: judgeConcurrency, maxQueueSize: 50 })
 
   async function runJudgeForProblem({ problemId, language, code, sampleOnly }) {
-    const pid = Number(problemId) || 2
-    const problemRow = db
-      .prepare('SELECT id, time_limit FROM problems WHERE id = ?')
-      .get(pid)
+    const pid = Number(problemId)
+    const problemRow = Number.isInteger(pid)
+      ? db.prepare('SELECT id, time_limit FROM problems WHERE id = ?').get(pid)
+      : undefined
+    if (!problemRow) {
+      // Never fall back to another problem or auto-create one from client input.
+      const err = new Error('Không tìm thấy bài tập.')
+      err.status = 404
+      throw err
+    }
 
     const testCases = getProblemTestCases(db, pid, { sampleOnly })
     const { judge0ApiUrl, judge0ApiKey } = getEnvConfig()
@@ -118,7 +124,7 @@ export function createProblemsMiddleware(
       if (!session) {
         return sendJson(req, res, 200, { authenticated: false, submissions: [] })
       }
-      const userId = Number(session.user.id)
+      const userId = Number(session.userId)
       const problemIdParam = urlObj.searchParams.get('problem_id')
       const pid = problemIdParam ? Number(problemIdParam) : null
       const rows =
@@ -172,7 +178,7 @@ export function createProblemsMiddleware(
         if (!session) {
           return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để xem bài nộp này.' })
         }
-        if (Number(session.user.id) !== Number(row.user_id)) {
+        if (Number(session.userId) !== Number(row.user_id)) {
           return sendJson(req, res, 403, { error: 'Bạn không có quyền xem bài nộp của người khác.' })
         }
       }
@@ -251,7 +257,7 @@ export function createProblemsMiddleware(
           req,
           maxBodyBytes
         )
-        const pid = Number(problem_id) || 2
+        const pid = Number(problem_id)
         const verdict = await runJudgeForProblem({
           problemId: pid,
           language,
@@ -260,16 +266,7 @@ export function createProblemsMiddleware(
         })
 
         const session = getSessionUser(db, req)
-        const userId = session ? Number(session.user.id) : null
-
-        // Ensure problem exists before inserting FK submission
-        const existingProb = db.prepare('SELECT id FROM problems WHERE id = ?').get(pid)
-        if (!existingProb) {
-          db.prepare(
-            `INSERT OR IGNORE INTO problems (id, _id, slug, title, description, input_description, output_description, samples, difficulty)
-             VALUES (?, ?, ?, ?, '-', '-', '-', '[]', 'Easy')`
-          ).run(pid, `OJ-${String(pid).padStart(3, '0')}`, `problem-${pid}`, `Problem #${pid}`)
-        }
+        const userId = session ? Number(session.userId) : null
 
         const insertRes = db
           .prepare(
