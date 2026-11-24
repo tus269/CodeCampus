@@ -8,22 +8,43 @@ import {
   type ReactNode,
 } from 'react'
 import { safeGet, safeSet } from '../utils/storage'
-import { en } from './en'
 import { getCurrentLanguage } from './localize'
 import { I18nContextType, Language } from './types'
 import { vi } from './vi'
 
 const LANGUAGE_KEY = 'codecampus:language'
 
-const dictionaries: Record<Language, Record<string, string>> = {
+// Default Vietnamese pack is bundled for instant first paint; English pack is lazy-loaded on demand.
+const dictionaries: Partial<Record<Language, Record<string, string>>> = {
   vi,
-  en,
+}
+
+let enLoadPromise: Promise<Record<string, string>> | null = null
+
+export async function ensureLanguageLoaded(lang: Language): Promise<Record<string, string>> {
+  if (dictionaries[lang]) {
+    return dictionaries[lang]!
+  }
+  if (lang === 'en') {
+    if (!enLoadPromise) {
+      enLoadPromise = import('./en').then((mod) => {
+        dictionaries.en = mod.en
+        return mod.en
+      })
+    }
+    return enLoadPromise
+  }
+  return vi
 }
 
 /**
  * Dịch nhanh chuỗi theo ngôn ngữ hiện tại cho các module nằm ngoài cây React (router, client, class component)
  */
-export function translateInstant(key: string, params?: Record<string, string | number>, lang?: Language): string {
+export function translateInstant(
+  key: string,
+  params?: Record<string, string | number>,
+  lang?: Language
+): string {
   const activeLang = lang ?? getCurrentLanguage()
   const dict = dictionaries[activeLang] || vi
   let text = dict[key] || vi[key] || key
@@ -43,11 +64,21 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     const saved = safeGet<string>(LANGUAGE_KEY, 'vi')
     return saved === 'en' ? 'en' : 'vi'
   })
+  const [dictVersion, setDictVersion] = useState(0)
 
-  // Đặt thuộc tính <html lang="vi" | "en"> động khi ngôn ngữ thay đổi
+  // Lazy-load gói ngôn ngữ tiếng Anh khi được chọn và đặt <html lang> động
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('lang', language)
+    }
+    if (language === 'en' && !dictionaries.en) {
+      let active = true
+      ensureLanguageLoaded('en').then(() => {
+        if (active) setDictVersion((v) => v + 1)
+      })
+      return () => {
+        active = false
+      }
     }
   }, [language])
 
@@ -77,15 +108,19 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('lang', newLang)
     }
+    if (newLang === 'en' && !dictionaries.en) {
+      ensureLanguageLoaded('en').then(() => setDictVersion((v) => v + 1))
+    }
   }, [])
 
   const locale = language === 'vi' ? 'vi-VN' : 'en-US'
 
   const t = useCallback(
     (key: string, params?: Record<string, string | number>): string => {
+      void dictVersion
       return translateInstant(key, params, language)
     },
-    [language]
+    [language, dictVersion]
   )
 
   const value = useMemo(

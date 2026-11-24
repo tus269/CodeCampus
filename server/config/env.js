@@ -24,5 +24,10 @@ export function getEnvConfig() {
     port: Number(process.env.PORT || 3001),
     dbPath: path.resolve(process.cwd(), process.env.DB_PATH || './database/oj.sqlite'),
     geminiApiKey: process.env.GEMINI_API_KEY || '',
+    allowedOrigins: process.env.ALLOWED_ORIGINS || '',
+    hstsMaxAge: Number(process.env.HSTS_MAX_AGE || 300),
+    isProduction: process.env.NODE_ENV === 'production',
+    judge0ApiUrl: process.env.JUDGE0_API_URL || '',
+    judge0ApiKey: process.env.JUDGE0_API_KEY || '',
   }
 }

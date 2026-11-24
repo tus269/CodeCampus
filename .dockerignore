@@ -1,0 +1,42 @@
+# Dependencies & build outputs
+node_modules
+dist
+build
+.vite
+.cache
+
+# Version control & CI
+.git
+.github
+.gitignore
+.gitattributes
+
+# Archive, tests, and local tooling
+archive
+e2e
+test-results
+playwright-report
+playwright.config.ts
+vitest.config.ts
+src/test
+
+# AI agent metadata & heavy Figma reference assets (keep .figma/make/site.json for vite.config.ts)
+.agents
+AGENTS.md
+skills-lock.json
+.figma/*
+!.figma/make
+.figma/make/*
+!.figma/make/site.json
+
+# Environment & runtime SQLite databases
+.env
+.env.*
+!.env.example
+database/*.sqlite*
+data/*.sqlite*
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

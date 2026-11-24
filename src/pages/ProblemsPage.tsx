@@ -65,6 +65,7 @@ export function ProblemsPage() {
   const [topic, setTopic] = useState(initialFilters.topic)
   const [status, setStatus] = useState<'All' | 'Solved' | 'Unsolved'>(initialFilters.status)
   const [viewMode, setViewMode] = useState<'cards' | 'table'>(initialFilters.viewMode)
+  const [showAllTopics, setShowAllTopics] = useState(false)
   const [solvedSlugs, setSolvedSlugs] = useState<string[]>(() => getSolvedSlugs())
   const [submissions, setSubmissions] = useState(() => getSubmissions())
 
@@ -114,18 +115,33 @@ export function ProblemsPage() {
     retry,
   } = useFetch<Problem[]>(async () => {
     try {
-      const res = await fetch('/api/problems')
+      const res = await fetch('/api/problems', { credentials: 'same-origin' })
       if (res.ok) {
         const json = await res.json()
-        if (json && Array.isArray(json.data) && json.data.length > 0) {
-          return json.data as Problem[]
+        const serverRows = Array.isArray(json?.problems)
+          ? json.problems
+          : Array.isArray(json?.data)
+            ? json.data
+            : []
+        if (serverRows.length > 0) {
+          const byId = new Map<number, Record<string, unknown>>(
+            serverRows.map((row: Record<string, unknown>) => [Number(row.id), row])
+          )
+          // Giữ bản dịch song ngữ { vi, en } từ catalog và đồng bộ metadata (acceptance, xp) từ SQLite
+          return problems.map((p) => {
+            const dbRow = byId.get(p.id)
+            if (!dbRow) return p
+            return {
+              ...p,
+              acceptance: Number(dbRow.acceptance) || p.acceptance,
+              xp: Number(dbRow.xp) || p.xp,
+            }
+          })
         }
       }
     } catch {
-      // Tiếp tục dùng mockData nếu offline
+      // Tiếp tục dùng catalog cục bộ nếu offline
     }
-    // Độ trễ nhẹ để trải nghiệm loading skeleton chân thực
-    await new Promise((r) => setTimeout(r, 140))
     return problems
   }, [])
 
@@ -176,12 +192,24 @@ export function ProblemsPage() {
 
   const isFiltered = topic !== 'All Topics' || difficulty !== 'All' || status !== 'All' || Boolean(query)
 
-  const PAGE_SIZE = 50
+  const TOP_TOPIC_LIMIT = 8
+  const visibleTopics = useMemo(() => {
+    if (showAllTopics || topicsWithCounts.length <= TOP_TOPIC_LIMIT) return topicsWithCounts
+    const top = topicsWithCounts.slice(0, TOP_TOPIC_LIMIT)
+    if (topic !== 'All Topics' && !top.some(([tag]) => tag === topic)) {
+      const selected = topicsWithCounts.find(([tag]) => tag === topic)
+      if (selected) return [...top.slice(0, TOP_TOPIC_LIMIT - 1), selected]
+    }
+    return top
+  }, [topicsWithCounts, showAllTopics, topic])
+  const hiddenTopicsCount = Math.max(0, topicsWithCounts.length - visibleTopics.length)
+
+  const PAGE_SIZE = viewMode === 'cards' ? 18 : 25
   const [page, setPage] = useState(1)
 
   useEffect(() => {
     setPage(1)
-  }, [query, difficulty, topic, status])
+  }, [query, difficulty, topic, status, viewMode])
 
   const paginatedProblems = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE
@@ -225,7 +253,7 @@ export function ProblemsPage() {
           </div>
         </div>
 
-        {/* Topic Filter Pills Bar */}
+        {/* Topic Filter Pills Bar (Progressive disclosure: top 8 + expand toggle) */}
         <div className="topic-filter-bar" role="region" aria-label={t('problems.filterTopicAria')}>
           <button
             type="button"
@@ -234,7 +262,7 @@ export function ProblemsPage() {
           >
             {t('problems.allTopics')} <span>{problems.length}</span>
           </button>
-          {topicsWithCounts.map(([tagName, count]) => (
+          {visibleTopics.map(([tagName, count]) => (
             <button
               type="button"
               key={tagName}
@@ -244,6 +272,22 @@ export function ProblemsPage() {
               {localizeTopic(tagName, language)} <span>{count}</span>
             </button>
           ))}
+          {topicsWithCounts.length > TOP_TOPIC_LIMIT && (
+            <button
+              type="button"
+              className="topic-pill topic-pill-toggle"
+              aria-expanded={showAllTopics}
+              onClick={() => setShowAllTopics((prev) => !prev)}
+            >
+              {showAllTopics
+                ? language === 'vi'
+                  ? 'Thu gọn'
+                  : 'Show less'
+                : language === 'vi'
+                  ? `+${hiddenTopicsCount} chủ đề`
+                  : `+${hiddenTopicsCount} more`}
+            </button>
+          )}
         </div>
 
         <div className="filters">
@@ -371,7 +415,7 @@ export function ProblemsPage() {
                       </button>
                     </h2>
                     <div className="judge-tags">
-                      {p.tags.map((tag) => {
+                      {p.tags.slice(0, 2).map((tag) => {
                         const localTag = localizeTopic(tag, language)
                         return (
                           <button

@@ -1,6 +1,5 @@
 import { FormEvent, useId, useRef, useState } from 'react'
-import { Button, DemoModeBadge, Logo } from '../components/common'
-import { HeroScene } from '../components/layout/HeroScene'
+import { Button, Icon, Logo } from '../components/common'
 import { useAuth, usePageMeta } from '../hooks'
 import { useT } from '../i18n'
 import { go } from '../utils/router'
@@ -14,14 +13,14 @@ const PASSWORD_REGEX = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/
 
 export function AuthPage({ register = false }: { register?: boolean }) {
-  const { t } = useT()
+  const { t, language } = useT()
 
   usePageMeta({
     title: register ? t('auth.registerTitle') : t('auth.loginTitle'),
     description: register ? t('auth.metaRegisterDesc') : t('auth.metaLoginDesc'),
   })
 
-  const { loginAsDemo } = useAuth()
+  const { login, register: registerAccount } = useAuth()
 
   // Form fields
   const [username, setUsername] = useState('')
@@ -60,8 +59,11 @@ export function AuthPage({ register = false }: { register?: boolean }) {
       if (!val.trim()) {
         return t('auth.errEmailRequired')
       }
-      if (!EMAIL_REGEX.test(val)) {
+      if (register && !EMAIL_REGEX.test(val)) {
         return t('auth.errEmailFormat')
+      }
+      if (!register && val.trim().length < 3) {
+        return t('auth.errUsernameFormat')
       }
     }
 
@@ -130,49 +132,55 @@ export function AuthPage({ register = false }: { register?: boolean }) {
       return
     }
 
-    // Bắt đầu gửi dữ liệu
+    // Bắt đầu gửi dữ liệu xác thực tới backend (tự fallback Demo nếu chạy tĩnh)
     setIsSubmitting(true)
 
-    // Giả lập độ trễ mạng xác thực
-    await new Promise((r) => setTimeout(r, 600))
+    const result = register
+      ? await registerAccount(username, email, password)
+      : await login(email, password)
 
-    // Kiểm tra giả lập: nếu dùng email "fail@error.com" hoặc "wrong@test.com" thì kích hoạt lỗi đăng nhập
-    if (email.startsWith('fail') || email.startsWith('wrong')) {
+    if (!result.ok) {
       setIsSubmitting(false)
-      // Thông báo lỗi chung chung theo yêu cầu: không tiết lộ email hay mật khẩu bị sai
-      setGeneralError(t('auth.errInvalidCredentials'))
+      setGeneralError(result.error || t('auth.errInvalidCredentials'))
       return
     }
 
-    // Đăng nhập thành công ở chế độ Demo
-    loginAsDemo(email, register ? username : undefined)
     setSuccessMessage(register ? t('auth.registerSuccessMsg') : t('auth.loginSuccessMsg'))
 
     setTimeout(() => {
       go('/problems')
-    }, 750)
+    }, 600)
   }
 
-  return (
-    <main className="auth">
-      <button
-        type="button"
-        className="auth-logo"
-        onClick={() => go('/')}
-        aria-label={t('auth.backHomeAria')}
-      >
-        <Logo />
-      </button>
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      window.history.back()
+    } else {
+      go('/')
+    }
+  }
+  const backLabel = language === 'vi' ? 'Quay lại' : 'Go back'
 
-      <section>
-        <span className="eyebrow">{t('auth.eyebrow')}</span>
+  return (
+    <main id="main-content" className="auth">
+      <div className="auth-logo">
+        <button
+          type="button"
+          className="header-settings-btn header-back-btn"
+          onClick={handleBack}
+          aria-label={backLabel}
+          title={backLabel}
+        >
+          <Icon name="arrow-left" />
+        </button>
+        <Logo />
+      </div>
+
+      <section className="auth-card">
         <h1 className="academic-heading">
           {register ? t('auth.registerTitle') : t('auth.loginTitle')}
         </h1>
         <p>{register ? t('auth.registerSubtitle') : t('auth.loginSubtitle')}</p>
-
-        {/* Banner chế độ Demo rõ ràng, tránh gây nhầm lẫn với tài khoản máy chủ */}
-        <DemoModeBadge variant="banner" />
 
         {generalError && (
           <div className="auth-alert-error" role="alert" aria-live="assertive">
@@ -194,6 +202,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
               </label>
               <input
                 id="auth-username"
+                name="username"
                 ref={usernameRef}
                 type="text"
                 value={username}
@@ -201,6 +210,8 @@ export function AuthPage({ register = false }: { register?: boolean }) {
                 onBlur={() => handleBlur('username')}
                 placeholder={t('auth.usernamePlaceholder')}
                 autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 aria-required="true"
                 aria-invalid={Boolean(errors.username)}
                 aria-describedby={errors.username ? usernameErrorId : undefined}
@@ -217,17 +228,22 @@ export function AuthPage({ register = false }: { register?: boolean }) {
 
           <div className="auth-field-group">
             <label htmlFor="auth-email">
-              {t('auth.emailLabel')} <span className="req-star">*</span>
+              {register ? t('auth.emailLabel') : t('auth.identifierLabel')}{' '}
+              <span className="req-star">*</span>
             </label>
             <input
               id="auth-email"
+              name={register ? 'email' : 'identifier'}
               ref={emailRef}
-              type="email"
+              type={register ? 'email' : 'text'}
+              inputMode="email"
               value={email}
               onChange={(e) => handleChange('email', e.target.value)}
               onBlur={() => handleBlur('email')}
-              placeholder={t('auth.emailPlaceholder')}
+              placeholder={register ? t('auth.emailPlaceholder') : t('auth.identifierPlaceholder')}
               autoComplete={register ? 'email' : 'username'}
+              autoCapitalize="none"
+              spellCheck={false}
               aria-required="true"
               aria-invalid={Boolean(errors.email)}
               aria-describedby={errors.email ? emailErrorId : undefined}
@@ -248,6 +264,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
             <div className="password-input-wrapper">
               <input
                 id="auth-password"
+                name="password"
                 ref={passwordRef}
                 type={showPassword ? 'text' : 'password'}
                 value={password}
@@ -308,10 +325,6 @@ export function AuthPage({ register = false }: { register?: boolean }) {
           </button>
         </small>
       </section>
-
-      <div className="auth-visual-pane">
-        <HeroScene />
-      </div>
     </main>
   )
 }

@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { getSolvedSlugs } from '../utils/router'
+import { getSolvedSlugs } from '../utils/solvedSlugs'
 
 export interface ProgressionState {
   solvedSlugs: string[]

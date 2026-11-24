@@ -21,6 +21,12 @@ test.describe('E2E: Complete Online Judge Flow & Theme Persistence', () => {
     await expect(page).toHaveURL(/.*\/problems\/two-sum/)
     await expect(page.locator('h1, h2, h3').filter({ hasText: 'Two Sum' }).first()).toBeVisible()
 
+    // 3.5 Nhập lời giải Python Two Sum hợp lệ vào trình soạn thảo
+    const editor = page.locator('textarea.editor-textarea').first()
+    await editor.fill(
+      'class Solution:\n    def solve(self, nums, target=None):\n        seen = {}\n        for i, x in enumerate(nums):\n            if target - x in seen:\n                return [seen[target - x], i]\n            seen[x] = i\n        return []\n'
+    )
+
     // 4. Bấm nút Run để chạy test case mẫu
     const runBtn = page.locator('button').filter({ hasText: /Run/i }).first()
     await expect(runBtn).toBeVisible()

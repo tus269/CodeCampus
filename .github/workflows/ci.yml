@@ -15,26 +15,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22 runtime
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js 24 runtime
         uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: 'npm'
+          node-version: 24
+          cache: 'pnpm'
 
       - name: 1. Install dependencies
-        run: corepack enable && pnpm install --frozen-lockfile || npm install
+        run: pnpm install --frozen-lockfile
 
       - name: 2. Lint JSX A11y & Code Correctness
-        run: npm run lint
+        run: pnpm run lint
 
       - name: 3. TypeScript Type Checking (tsc --noEmit)
-        run: npm run typecheck
+        run: pnpm run typecheck
 
       - name: 4. Unit Testing (Vitest)
-        run: npm run test
+        run: pnpm run test
 
       - name: 5. Production Build & Static Prerendering
-        run: npm run build
+        run: pnpm run build
 
       - name: 6. Lighthouse Accessibility CI (Score >= 90)
         run: |

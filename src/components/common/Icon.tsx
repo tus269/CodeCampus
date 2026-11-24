@@ -13,6 +13,7 @@ export type IconName =
   | 'copy'
   | 'expand'
   | 'settings'
+  | 'arrow-left'
 
 export function Icon({ name }: { name: IconName }) {
   const paths: Record<IconName, ReactNode> = {
@@ -65,6 +66,7 @@ export function Icon({ name }: { name: IconName }) {
         <path d="M14.3 9.7a5.5 5.5 0 0 0 0-1.4l1.3-1a.6.6 0 0 0 .1-.7l-1.2-2.1a.6.6 0 0 0-.7-.3l-1.5.6a5.5 5.5 0 0 0-1.2-.7L10.9 2.5a.6.6 0 0 0-.6-.5H7.7a.6.6 0 0 0-.6.5l-.2 1.6a5.5 5.5 0 0 0-1.2.7l-1.5-.6a.6.6 0 0 0-.7.3L2.3 6.6a.6.6 0 0 0 .1.7l1.3 1a5.5 5.5 0 0 0 0 1.4l-1.3 1a.6.6 0 0 0-.1.7l1.2 2.1a.6.6 0 0 0 .7.3l1.5-.6a5.5 5.5 0 0 0 1.2.7l.2 1.6a.6.6 0 0 0 .6.5h2.6a.6.6 0 0 0 .6-.5l.2-1.6a5.5 5.5 0 0 0 1.2-.7l1.5.6a.6.6 0 0 0 .7-.3l1.2-2.1a.6.6 0 0 0-.1-.7l-1.3-1Z" />
       </>
     ),
+    'arrow-left': <path d="M14 9H4M8.5 4.5 4 9l4.5 4.5" />,
   }
 
   return (
@@ -85,19 +87,27 @@ export function Icon({ name }: { name: IconName }) {
 
 export function Logo() {
   return (
-    <button type="button" className="brand" onClick={() => go('/')}>
+    <a
+      href="/"
+      className="brand"
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+        e.preventDefault()
+        go('/')
+      }}
+    >
       <span className="brandmark">
         <img
-          src="/logo.png"
+          src="/logo-64.png"
           alt="CodeCampus"
           className="brand-logo-img"
           width={28}
           height={28}
         />
       </span>
-      <b className="brand-wordmark">
+      <b className="brand-wordmark" translate="no">
         Code<span>Campus</span>
       </b>
-    </button>
+    </a>
   )
 }

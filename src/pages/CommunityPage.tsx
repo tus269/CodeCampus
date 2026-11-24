@@ -9,7 +9,7 @@ import {
 import { Footer } from '../components/layout/Footer'
 import { Header } from '../components/layout/Header'
 import { initialCommunityPosts } from '../data'
-import { useFetch, usePageMeta } from '../hooks'
+import { useAuth, useFetch, usePageMeta } from '../hooks'
 import { localize, localizeRelativeTime, localizeTopic, useT } from '../i18n'
 import { CommunityPost } from '../types'
 import { go } from '../utils/router'
@@ -84,7 +84,9 @@ export function CommunityPage() {
   const [newCode, setNewCode] = useState('')
   const [newTags, setNewTags] = useState('Arrays, Python')
 
-  // useFetch tích hợp tải bất đồng bộ có loading, error và retry
+  const { user } = useAuth()
+
+  // useFetch tích hợp tải bài viết thật từ SQLite (gộp cùng bài mẫu khởi đầu)
   const {
     data: fetchedPosts,
     loading,
@@ -92,7 +94,19 @@ export function CommunityPage() {
     retry,
     setData: setPosts,
   } = useFetch<CommunityPost[]>(async () => {
-    await new Promise((r) => setTimeout(r, 140))
+    try {
+      const res = await fetch('/api/community/posts', { credentials: 'same-origin' })
+      if (res.ok) {
+        const json = await res.json()
+        if (Array.isArray(json?.upvotedIds)) {
+          setUpvotedIds(json.upvotedIds)
+        }
+        const serverPosts = Array.isArray(json?.posts) ? (json.posts as CommunityPost[]) : []
+        return [...serverPosts, ...initialCommunityPosts]
+      }
+    } catch {
+      // Fallback offline
+    }
     return initialCommunityPosts
   }, [])
 
@@ -120,7 +134,7 @@ export function CommunityPage() {
     return matchCat && matchQuery
   })
 
-  const handleUpvote = (id: number) => {
+  const handleUpvote = async (id: number) => {
     const already = upvotedIds.includes(id)
     setUpvotedIds((prev) => (already ? prev.filter((x) => x !== id) : [...prev, id]))
     setPosts((prev) =>
@@ -128,11 +142,58 @@ export function CommunityPage() {
         p.id === id ? { ...p, upvotes: p.upvotes + (already ? -1 : 1) } : p
       )
     )
+    if (user && !user.isDemo) {
+      try {
+        const res = await fetch(`/api/community/posts/${id}/vote`, {
+          method: 'POST',
+          credentials: 'same-origin',
+        })
+        if (res.ok) {
+          const json = await res.json()
+          setPosts((prev) =>
+            (prev || []).map((p) =>
+              p.id === id ? { ...p, upvotes: Number(json.upvotes ?? p.upvotes) } : p
+            )
+          )
+        }
+      } catch {
+        // Giữ trạng thái lạc quan nếu offline
+      }
+    }
   }
 
-  const handleAddComment = (postId: number) => {
+  const handleAddComment = async (postId: number) => {
     const text = (commentDraft[postId] || '').trim()
     if (!text) return
+    const authorName = user
+      ? `${user.displayName} (Lv.${String(user.level || 1).padStart(2, '0')})`
+      : 'Guest'
+
+    if (user && !user.isDemo) {
+      try {
+        const res = await fetch(`/api/community/posts/${postId}/comments`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ content: text }),
+        })
+        if (res.ok) {
+          const json = await res.json()
+          if (json?.comment) {
+            setPosts((prev) =>
+              (prev || []).map((p) =>
+                p.id === postId ? { ...p, comments: [...p.comments, json.comment] } : p
+              )
+            )
+            setCommentDraft((prev) => ({ ...prev, [postId]: '' }))
+            return
+          }
+        }
+      } catch {
+        // Fallback cục bộ nếu bài viết là bài mẫu tĩnh chưa có trong DB
+      }
+    }
+
     setPosts((prev) =>
       (prev || initialCommunityPosts).map((p) =>
         p.id === postId
@@ -141,7 +202,7 @@ export function CommunityPage() {
               comments: [
                 ...p.comments,
                 {
-                  author: 'Alex Carter (Lv.08)',
+                  author: authorName,
                   text,
                   time: { vi: 'Vừa xong', en: 'Just now' },
                 },
@@ -153,24 +214,56 @@ export function CommunityPage() {
     setCommentDraft((prev) => ({ ...prev, [postId]: '' }))
   }
 
-  const handleCreatePost = (e: FormEvent) => {
+  const handleCreatePost = async (e: FormEvent) => {
     e.preventDefault()
     if (!newTitle.trim() || !newExcerpt.trim()) return
 
+    const tags = newTags
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean)
+
+    if (user && !user.isDemo) {
+      try {
+        const res = await fetch('/api/community/posts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            category: newCategory,
+            title: newTitle.trim(),
+            excerpt: newExcerpt.trim(),
+            codeSnippet: newCode.trim() || '',
+            tags,
+          }),
+        })
+        if (res.ok) {
+          const json = await res.json()
+          if (json?.post) {
+            setPosts((prev) => [json.post as CommunityPost, ...(prev || [])])
+            setNewTitle('')
+            setNewExcerpt('')
+            setNewCode('')
+            setShowComposer(false)
+            return
+          }
+        }
+      } catch {
+        // Fallback cục bộ khi offline
+      }
+    }
+
     const created: CommunityPost = {
       id: Date.now(),
-      author: 'Alex Carter',
-      avatar: 'AC',
-      level: 8,
+      author: user?.displayName || 'Guest',
+      avatar: user?.avatarInitials || 'GU',
+      level: user?.level || 1,
       guild: { vi: 'Hội Thám hiểm Codebound', en: 'Codebound Explorers' },
       category: newCategory,
       title: newTitle.trim(),
       excerpt: newExcerpt.trim(),
       codeSnippet: newCode.trim() || undefined,
-      tags: newTags
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean),
+      tags,
       upvotes: 1,
       timeAgo: { vi: 'Vừa xong', en: 'Just now' },
       comments: [],
@@ -363,8 +456,7 @@ export function CommunityPage() {
                         <div>
                           <b>{post.author}</b>
                           <small>
-                            Lv.{post.level} · {localize(post.guild, language)} ·{' '}
-                            {localizeRelativeTime(post.timeAgo, language)}
+                            Lv.{post.level} · {localizeRelativeTime(post.timeAgo, language)}
                           </small>
                         </div>
                       </div>
@@ -474,10 +566,11 @@ export function CommunityPage() {
               </div>
             </div>
 
-            <div className="comm-side-card">
-              <span className="eyebrow">{t('community.guidelinesEyebrow')}</span>
-              <h3>{t('community.guidelinesTitle')}</h3>
-              <ul className="tavern-rules">
+            <details className="comm-side-card">
+              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+                {t('community.guidelinesTitle')}
+              </summary>
+              <ul className="tavern-rules" style={{ marginTop: '0.75rem' }}>
                 <li>
                   <b>{t('community.rule1Title')}</b> {t('community.rule1Desc')}
                 </li>
@@ -488,7 +581,7 @@ export function CommunityPage() {
                   <b>{t('community.rule3Title')}</b> {t('community.rule3Desc')}
                 </li>
               </ul>
-            </div>
+            </details>
           </aside>
         </div>
       </main>

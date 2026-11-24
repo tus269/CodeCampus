@@ -1,82 +1,216 @@
 // File: server/index.js
-// Unified Production & Development API Server (Node.js HTTP + SQLite + Static SPA Hosting)
+// Unified Production & Development API Server (Node.js HTTP + SQLite WAL + Auth + Judge + Static SPA)
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { getEnvConfig } from './config/env.js'
-import { initDatabase } from './db/sqlite.js'
+import { closeDatabase, initDatabase } from './db/sqlite.js'
+import { isLocalJudgeAllowed } from './judge/evaluator.js'
+import { createAuthMiddleware } from './routes/auth.routes.js'
 import { createChatMiddleware } from './routes/chat.routes.js'
+import { createCommunityMiddleware } from './routes/community.routes.js'
 import { createProblemsMiddleware } from './routes/problems.routes.js'
+import { resolveSafeStaticPath, sendJson, serveStaticFile } from './utils/http.js'
+import { logRequest } from './utils/logger.js'
+import {
+  applyCorsHeaders,
+  applySecurityHeaders,
+  buildContentSecurityPolicy,
+  checkFetchMetadata,
+  computeInlineScriptHashes,
+  parseAllowedOrigins,
+} from './utils/security.js'
 
-const MIME_TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.ico': 'image/x-icon',
-}
+const SERVER_STARTED_AT = Date.now()
 
-export function createApiMiddleware() {
-  const db = initDatabase()
+export function createApiMiddleware(customDb) {
+  const db = customDb || initDatabase()
+  const authMiddleware = createAuthMiddleware(db)
   const chatMiddleware = createChatMiddleware(db)
+  const communityMiddleware = createCommunityMiddleware(db)
   const problemsMiddleware = createProblemsMiddleware(db)
 
-  return (req, res, next) => {
+  const route = (req, res, next) => {
+    if (req.url?.startsWith('/api/auth')) {
+      return authMiddleware(req, res, next)
+    }
     if (req.url?.startsWith('/api/chat')) {
       return chatMiddleware(req, res, next)
     }
-    if (req.url?.startsWith('/api/problems') || req.url?.startsWith('/api/submissions')) {
+    if (
+      req.url?.startsWith('/api/leaderboard') ||
+      req.url?.startsWith('/api/community') ||
+      req.url?.startsWith('/api/progress')
+    ) {
+      return communityMiddleware(req, res, next)
+    }
+    if (
+      req.url?.startsWith('/api/problems') ||
+      req.url?.startsWith('/api/submissions') ||
+      req.url?.startsWith('/api/judge')
+    ) {
       return problemsMiddleware(req, res, next)
     }
     if (next) return next()
   }
+
+  // Route handlers are async and nothing upstream awaits them: any throw outside their own
+  // try/catch would become an unhandled rejection and kill the process. Contain it here.
+  return (req, res, next) => {
+    const handleError = (err) => {
+      console.error('[CodeCampus Server] Unhandled API error:', err)
+      if (res.headersSent || res.writableEnded) {
+        res.destroy()
+        return
+      }
+      sendJson(req, res, 500, { error: 'Internal server error' })
+    }
+    try {
+      const result = route(req, res, next)
+      if (result && typeof result.then === 'function') {
+        return result.catch(handleError)
+      }
+      return result
+    } catch (err) {
+      return handleError(err)
+    }
+  }
 }
 
-export function startServer() {
-  const { port } = getEnvConfig()
-  const apiMiddleware = createApiMiddleware()
-  const distDir = path.resolve(process.cwd(), 'dist')
+export function createRequestHandler({
+  apiMiddleware,
+  distDir,
+  db,
+  allowedOrigins,
+  hstsMaxAge = 300,
+  isProduction = process.env.NODE_ENV === 'production',
+}) {
+  const origins = Array.isArray(allowedOrigins)
+    ? allowedOrigins
+    : parseAllowedOrigins(allowedOrigins, isProduction ? 'production' : 'development')
 
-  const server = http.createServer((req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
-    if (req.method === 'OPTIONS') {
-      res.statusCode = 204
+  const distIndexPath = path.join(distDir, 'index.html')
+  const htmlForHash = fs.existsSync(distIndexPath)
+    ? distIndexPath
+    : path.resolve(process.cwd(), 'index.html')
+  const scriptHashes = computeInlineScriptHashes(htmlForHash)
+  const csp = buildContentSecurityPolicy({ scriptHashes })
+
+  return (req, res) => {
+    const startMs = performance.now()
+    if (req.url?.startsWith('/api/') || req.url === '/healthz') {
+      res.on('finish', () => {
+        logRequest(req, res.statusCode, performance.now() - startMs)
+      })
+    }
+
+    applySecurityHeaders(req, res, { csp, hstsMaxAge, isProduction })
+
+    const cors = applyCorsHeaders(req, res, origins)
+    if (cors.isPreflight) {
+      res.statusCode = cors.allowed ? 204 : 403
       return res.end()
+    }
+
+    // Reject cross-site non-navigational requests before auth/business logic (CSRF defense)
+    if (!checkFetchMetadata(req, res)) {
+      return sendJson(req, res, 403, { error: 'Forbidden cross-site request' })
+    }
+
+    // Liveness / Readiness healthcheck endpoint for load balancers & containers
+    const cleanUrl = (req.url || '/').split('?')[0]
+    if (cleanUrl === '/healthz' && req.method === 'GET') {
+      try {
+        const activeDb = db || initDatabase()
+        activeDb.prepare('SELECT 1 AS ok').get()
+        const { judge0ApiUrl } = getEnvConfig()
+        return sendJson(req, res, 200, {
+          status: 'ok',
+          db: 'ok',
+          judgeMode: judge0ApiUrl
+            ? 'judge0'
+            : isLocalJudgeAllowed()
+              ? 'sandbox-vm'
+              : 'disabled',
+          uptimeSeconds: Math.floor((Date.now() - SERVER_STARTED_AT) / 1000),
+          timestamp: new Date().toISOString(),
+        })
+      } catch (err) {
+        return sendJson(req, res, 503, {
+          status: 'degraded',
+          db: 'error',
+          error: err?.message || 'Database check failed',
+          timestamp: new Date().toISOString(),
+        })
+      }
     }
 
     apiMiddleware(req, res, () => {
       // Production Static SPA Serving (nếu đã chạy `npm run build` tạo ra thư mục dist/)
       if (fs.existsSync(distDir)) {
-        const cleanUrl = (req.url || '/').split('?')[0]
-        const targetFile = path.join(distDir, cleanUrl === '/' ? 'index.html' : cleanUrl)
+        const resolved = resolveSafeStaticPath(distDir, cleanUrl)
 
-        if (fs.existsSync(targetFile) && fs.statSync(targetFile).isFile()) {
-          const ext = path.extname(targetFile)
-          res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream')
-          return fs.createReadStream(targetFile).pipe(res)
+        if (resolved.errorStatus) {
+          return sendJson(req, res, resolved.errorStatus, {
+            error: resolved.errorStatus === 403 ? 'Forbidden' : 'Bad Request',
+          })
+        }
+
+        const { filePath, normalizedPath } = resolved
+
+        if (fs.existsSync(filePath)) {
+          const stat = fs.statSync(filePath)
+          if (stat.isFile()) {
+            return serveStaticFile(req, res, filePath, normalizedPath)
+          }
+          if (stat.isDirectory()) {
+            const nestedIndex = path.join(filePath, 'index.html')
+            if (fs.existsSync(nestedIndex) && fs.statSync(nestedIndex).isFile()) {
+              return serveStaticFile(req, res, nestedIndex, `${normalizedPath}/index.html`)
+            }
+          }
         }
 
         // SPA History Fallback về index.html cho mọi route frontend (/problems, /learn, ...)
         const indexHtml = path.join(distDir, 'index.html')
         if (fs.existsSync(indexHtml)) {
-          res.setHeader('Content-Type', 'text/html; charset=utf-8')
-          return fs.createReadStream(indexHtml).pipe(res)
+          return serveStaticFile(req, res, indexHtml, '/index.html')
         }
       }
 
-      res.statusCode = 404
-      res.setHeader('Content-Type', 'application/json; charset=utf-8')
-      res.end(JSON.stringify({ error: 'Endpoint not found' }))
+      return sendJson(req, res, 404, { error: 'Endpoint not found' })
     })
-  })
+  }
+}
+
+export function startServer() {
+  const { port, allowedOrigins, hstsMaxAge, isProduction } = getEnvConfig()
+  const db = initDatabase()
+  const apiMiddleware = createApiMiddleware(db)
+  const distDir = path.resolve(process.cwd(), 'dist')
+
+  const server = http.createServer(
+    createRequestHandler({ apiMiddleware, distDir, db, allowedOrigins, hstsMaxAge, isProduction })
+  )
 
   server.listen(port, '0.0.0.0', () => {
     console.log(`[CodeCampus Server] Listening on http://0.0.0.0:${port}`)
   })
+
+  // Graceful shutdown: close HTTP server and checkpoint SQLite WAL cleanly on container stop
+  const shutdown = (signal) => {
+    console.log(`[CodeCampus Server] Received ${signal}, shutting down gracefully...`)
+    server.close(() => {
+      closeDatabase()
+      process.exit(0)
+    })
+    setTimeout(() => {
+      closeDatabase()
+      process.exit(1)
+    }, 5000).unref()
+  }
+  process.once('SIGTERM', () => shutdown('SIGTERM'))
+  process.once('SIGINT', () => shutdown('SIGINT'))
 
   return server
 }

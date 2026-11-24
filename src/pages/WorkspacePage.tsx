@@ -33,6 +33,7 @@ import {
   go,
   markProblemSolved,
 } from '../utils/router'
+import { getActiveUserScope } from '../utils/solvedSlugs'
 import { safeGet, safeSet } from '../utils/storage'
 
 export function WorkspacePage({ slug }: { slug: string }) {
@@ -79,13 +80,13 @@ export function WorkspacePage({ slug }: { slug: string }) {
   )
   const [fontSize] = useState(() => safeGet<number>('font_size', 14))
   const [leftTab, setLeftTab] = useState<'desc' | 'sub' | 'sol'>('desc')
-  const key = `codionl:${problem.slug}:${language}`
+  const [userScope, setUserScope] = useState(() => getActiveUserScope())
+  const key = `codionl:${userScope}:${problem.slug}:${language}`
   const [code, setCode] = useState(() => safeGet<string>(key, starter[language]))
   const [lastSubmittedCode, setLastSubmittedCode] = useState<string | null>(null)
   const [tab, setTab] = useState<'case' | 'result' | 'ai'>('case')
   const [customInput, setCustomInput] = useState(defaultCaseInput)
   const [running, setRunning] = useState(false)
-  const [simulatedVerdict, setSimulatedVerdict] = useState<SubmissionVerdict>('Accepted')
   const [lastVerdict, setLastVerdict] = useState<{
     verdict: SubmissionVerdict
     isSubmit: boolean
@@ -224,6 +225,34 @@ export function WorkspacePage({ slug }: { slug: string }) {
     setLastVerdict(null)
   }, [problem.slug, defaultCaseInput])
 
+  // Đồng bộ lịch sử nộp bài từ SQLite theo tài khoản & cập nhật scope khi đổi người dùng
+  useEffect(() => {
+    let active = true
+    const syncScopeAndSubmissions = () => {
+      setUserScope(getActiveUserScope())
+      setIsSolved(getSolvedSlugs().includes(problem.slug))
+      fetch(`/api/submissions?problem_id=${problem.id}`, { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!active) return
+          if (json?.authenticated === true && Array.isArray(json.submissions)) {
+            setAllSubmissions(json.submissions)
+          } else {
+            setAllSubmissions(getSubmissions())
+          }
+        })
+        .catch(() => {
+          if (active) setAllSubmissions(getSubmissions())
+        })
+    }
+    syncScopeAndSubmissions()
+    window.addEventListener('codecampus:auth', syncScopeAndSubmissions)
+    return () => {
+      active = false
+      window.removeEventListener('codecampus:auth', syncScopeAndSubmissions)
+    }
+  }, [problem.id, problem.slug])
+
   useEffect(() => {
     const timer = setTimeout(() => safeSet(key, code), 400)
     return () => clearTimeout(timer)
@@ -231,204 +260,119 @@ export function WorkspacePage({ slug }: { slug: string }) {
 
   const problemSubmissions = allSubmissions.filter((s) => s.problemSlug === problem.slug)
 
-  /**
-    * Cấu trúc sẵn sàng cho polling GET /api/submissions/:id khi kết nối backend thật
-    */
-  const pollSubmissionResult = async (submissionId: string, targetVerdict: SubmissionVerdict) => {
-    // 1. Chờ máy chấm nhận bài (Pending -> Judging)
-    await new Promise((r) => setTimeout(r, 350))
-    setLastVerdict((prev) =>
-      prev
-        ? {
-            ...prev,
-            verdict: 'Judging',
-            passed: t('workspace.runningCases'),
-            detailMsg: t('workspace.runningSandboxMsg'),
-          }
-        : null
-    )
-
-    // 2. Thử gọi API polling GET /api/submissions/:id nếu có
-    const maxPolls = 2
-    for (let i = 0; i < maxPolls; i++) {
-      try {
-        const res = await fetch(`/api/submissions/${submissionId}`)
-        if (res.ok) {
-          const remote = await res.json()
-          if (remote && remote.verdict && remote.verdict !== 'Pending' && remote.verdict !== 'Judging') {
-            return {
-              verdict: remote.verdict as SubmissionVerdict,
-              runtime: remote.runtime || '28 ms',
-              memory: remote.memory || '14.2 MB',
-              passed: remote.passedCases || '18 / 18',
-              output: remote.output || expectedOutput,
-              detailMsg: t('workspace.judgingDoneMsg', { id: submissionId }),
-            }
-          }
-        }
-      } catch {
-        // Fallback mô phỏng nếu API offline
-      }
-      await new Promise((r) => setTimeout(r, 400))
-    }
-
-    // 3. Kết quả đánh giá chuẩn mực
-    const runtimeMs =
-      targetVerdict === 'Time Limit Exceeded'
-        ? '> 1000 ms'
-        : targetVerdict === 'Compile Error' || targetVerdict === 'Runtime Error'
-          ? 'N/A'
-          : `${24 + (problem.id % 11)} ms`
-    const memoryMb =
-      targetVerdict === 'Compile Error' ? 'N/A' : `${(13.6 + (problem.id % 5) * 0.2).toFixed(1)} MB`
-    const passed =
-      targetVerdict === 'Accepted'
-        ? '18 / 18'
-        : targetVerdict === 'Wrong Answer'
-          ? '14 / 18'
-          : targetVerdict === 'Time Limit Exceeded'
-            ? '15 / 18'
-            : targetVerdict === 'Runtime Error'
-              ? '3 / 18'
-              : '0 / 18'
-
-    const actualOutput =
-      targetVerdict === 'Accepted'
-        ? expectedOutput
-        : targetVerdict === 'Wrong Answer'
-          ? '[-1, -1]'
-          : targetVerdict === 'Time Limit Exceeded'
-            ? t('workspace.tleOutput')
-            : targetVerdict === 'Runtime Error'
-              ? t('workspace.reOutput')
-              : t('workspace.ceOutput')
-
-    return {
-      verdict: targetVerdict,
-      runtime: runtimeMs,
-      memory: memoryMb,
-      passed,
-      output: actualOutput,
-      detailMsg: t('workspace.evalCompleteMsg', {
-        id: String(problem.id).padStart(2, '0'),
-        title: problemTitle,
-        passed,
-      }),
-    }
-  }
-
   const run = async (submit = false) => {
     if (running) return
     setRunning(true)
     setTab('result')
     setMobileTab('result')
 
-    const newSubId = `SUB-${Math.floor(1050 + Math.random() * 900)}`
+    const endpoint = submit ? '/api/submissions' : '/api/judge/run'
 
-    if (submit) {
-      // Đặt ngay trạng thái Pending với đầy đủ văn bản và biểu tượng
-      setLastVerdict({
-        verdict: 'Pending',
-        isSubmit: true,
-        runtime: '—',
-        memory: '—',
-        passed: t('workspace.queueingCases'),
-        output: '',
-        detailMsg: t('workspace.queueingMsg'),
-      })
+    setLastVerdict({
+      verdict: submit ? 'Pending' : 'Judging',
+      isSubmit: submit,
+      runtime: '—',
+      memory: '—',
+      passed: submit ? t('workspace.queueingCases') : t('workspace.sampleCount'),
+      output: '',
+      detailMsg: submit ? t('workspace.queueingMsg') : t('workspace.runningSampleMsg'),
+    })
 
-      fetch('/api/submissions', {
+    try {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: newSubId, problem_id: problem.id, language, code }),
-      }).catch(() => {
-        toast.error(t('workspace.judgeConnErrorTitle'), t('workspace.judgeConnErrorMsg'))
+        credentials: 'same-origin',
+        body: JSON.stringify({ problem_id: problem.id, language, code }),
       })
 
-      const finalResult = await pollSubmissionResult(newSubId, simulatedVerdict)
-
-      setLastVerdict({
-        verdict: finalResult.verdict,
-        isSubmit: true,
-        runtime: finalResult.runtime,
-        memory: finalResult.memory,
-        passed: finalResult.passed,
-        output: finalResult.output,
-        detailMsg: finalResult.detailMsg,
-      })
-
-      setRunning(false)
-      setLastSubmittedCode(code)
-
-      if (finalResult.verdict === 'Accepted') {
-        markProblemSolved(problem.slug)
-        setIsSolved(true)
-        toast.xp(
-          problem.xp,
-          t('workspace.acceptedToastMsg', { id: problem.id, title: problemTitle })
-        )
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const errMsg = data?.error || t('workspace.judgeConnErrorMsg')
+        setLastVerdict({
+          verdict: 'Runtime Error',
+          isSubmit: submit,
+          runtime: 'N/A',
+          memory: 'N/A',
+          passed: '0 / 0',
+          output: errMsg,
+          detailMsg: errMsg,
+        })
+        toast.error(t('workspace.judgeConnErrorTitle'), errMsg)
+        setRunning(false)
+        return
       }
 
-      const updated = addSubmission({
-        id: newSubId,
-        problemId: problem.id,
-        problemSlug: problem.slug,
-        problemTitle,
-        difficulty: problem.difficulty,
-        verdict: finalResult.verdict,
-        language,
-        runtime: finalResult.runtime,
-        memory: finalResult.memory,
-        submittedAt: 'Just now',
-        passedCases: finalResult.passed,
-        code,
-      })
-      setAllSubmissions(updated)
-    } else {
-      // Chạy thử testcase mẫu
+      const verdict = (data.verdict || data.status || 'Wrong Answer') as SubmissionVerdict
+      const runtimeStr =
+        verdict === 'Compile Error' || data.runtime_ms === undefined
+          ? 'N/A'
+          : `${data.runtime_ms} ms`
+      const memoryStr =
+        verdict === 'Compile Error' || !data.memory_mb ? 'N/A' : `${data.memory_mb} MB`
+      const passedStr = String(data.passedCases || '0 / 0')
+      const outputStr = String(data.output || '')
+      const detailStr = String(
+        data.detail ||
+          t('workspace.evalCompleteMsg', {
+            id: String(problem.id).padStart(2, '0'),
+            title: problemTitle,
+            passed: passedStr,
+          })
+      )
+
       setLastVerdict({
-        verdict: 'Judging',
-        isSubmit: false,
-        runtime: '—',
-        memory: '—',
-        passed: t('workspace.sampleCount'),
-        output: '',
-        detailMsg: t('workspace.runningSampleMsg'),
+        verdict,
+        isSubmit: submit,
+        runtime: runtimeStr,
+        memory: memoryStr,
+        passed: passedStr,
+        output: outputStr,
+        detailMsg: detailStr,
       })
+      setRunning(false)
 
-      setTimeout(() => {
-        setRunning(false)
-        const verdict = simulatedVerdict
-        const runtimeMs =
-          verdict === 'Time Limit Exceeded'
-            ? '> 1000 ms'
-            : verdict === 'Compile Error' || verdict === 'Runtime Error'
-              ? 'N/A'
-              : '16 ms'
-        const memoryMb = verdict === 'Compile Error' ? 'N/A' : '13.8 MB'
-        const passed = verdict === 'Accepted' ? '1 / 1' : '0 / 1'
-        const actualOutput =
-          verdict === 'Accepted'
-            ? expectedOutput
-            : verdict === 'Wrong Answer'
-              ? '[-1, -1]'
-              : verdict === 'Time Limit Exceeded'
-                ? t('workspace.tleOutput')
-                : t('workspace.reOutput')
+      if (submit) {
+        setLastSubmittedCode(code)
+        const subId = String(data.id || `SUB-${Math.floor(1050 + Math.random() * 900)}`)
 
-        setLastVerdict({
+        if (verdict === 'Accepted') {
+          markProblemSolved(problem.slug)
+          setIsSolved(true)
+          toast.xp(
+            problem.xp,
+            t('workspace.acceptedToastMsg', { id: problem.id, title: problemTitle })
+          )
+        }
+
+        const updated = addSubmission({
+          id: subId,
+          problemId: problem.id,
+          problemSlug: problem.slug,
+          problemTitle,
+          difficulty: problem.difficulty,
           verdict,
-          isSubmit: false,
-          runtime: runtimeMs,
-          memory: memoryMb,
-          passed,
-          output: actualOutput,
-          detailMsg:
-            verdict === 'Accepted'
-              ? t('workspace.sampleFinishedPassed')
-              : t('workspace.sampleFinishedFailed'),
+          language,
+          runtime: runtimeStr,
+          memory: memoryStr,
+          submittedAt: 'Just now',
+          passedCases: passedStr,
+          code,
         })
-      }, 420)
+        setAllSubmissions(updated)
+      }
+    } catch {
+      setRunning(false)
+      setLastVerdict({
+        verdict: 'Runtime Error',
+        isSubmit: submit,
+        runtime: 'N/A',
+        memory: 'N/A',
+        passed: '0 / 0',
+        output: t('workspace.judgeConnErrorMsg'),
+        detailMsg: t('workspace.judgeConnErrorMsg'),
+      })
+      toast.error(t('workspace.judgeConnErrorTitle'), t('workspace.judgeConnErrorMsg'))
     }
   }
 
@@ -776,20 +720,6 @@ export function WorkspacePage({ slug }: { slug: string }) {
                         {l}
                       </option>
                     ))}
-                  </select>
-                </label>
-
-                <label className="inline-select-label" title={t('workspace.simulateTitle')}>
-                  <span>{t('workspace.simulateLabel')}</span>
-                  <select
-                    value={simulatedVerdict}
-                    onChange={(e) => setSimulatedVerdict(e.target.value as SubmissionVerdict)}
-                  >
-                    <option value="Accepted">✓ Accepted</option>
-                    <option value="Wrong Answer">✗ Wrong Answer</option>
-                    <option value="Time Limit Exceeded">⏱ Time Limit Exceeded</option>
-                    <option value="Runtime Error">! Runtime Error</option>
-                    <option value="Compile Error">⚙ Compile Error</option>
                   </select>
                 </label>
 

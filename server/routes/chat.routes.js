@@ -1,20 +1,29 @@
 // File: server/routes/chat.routes.js
 // Endpoint: GET /api/chat?problem_id=... & POST /api/chat
 import { getEnvConfig } from '../config/env.js'
+import { createRateLimiter, getClientIp, readJsonBody, sendJson } from '../utils/http.js'
+import { getSessionUser } from './auth.routes.js'
+
+const MAX_CHAT_BODY_BYTES = 16 * 1024 // 16 KB max per chat request
 
 export const SYSTEM_PROMPT =
   'Bạn là trợ lý lập trình trong bài tập online judge. Không đưa code giải hoàn chỉnh; chỉ gợi ý hướng đi, giải thích khái niệm, chỉ ra lỗi sai. Trả lời ngắn gọn, thân thiện.'
 
-export function getChatHistory(db, problemId) {
+export function getChatHistory(db, problemId, userId = null) {
+  if (!userId) return []
   const pid = Number(problemId) || 2
   return db
     .prepare(
-      'SELECT id, problem_id, role, content, create_time FROM chat_messages WHERE problem_id = ? ORDER BY id ASC LIMIT 50'
+      'SELECT id, problem_id, role, content, create_time FROM chat_messages WHERE problem_id = ? AND user_id = ? ORDER BY id ASC LIMIT 50'
     )
-    .all(pid)
+    .all(pid, Number(userId))
 }
 
-export async function processChatTurn(db, { problem_id = 2, message = '', history = [] }) {
+export async function processChatTurn(
+  db,
+  { problem_id = 2, message = '', history = [] },
+  { userId = null } = {}
+) {
   const pid = Number(problem_id) || 2
   const trimmedMsg = String(message || '').trim()
   if (!trimmedMsg) {
@@ -27,18 +36,18 @@ export async function processChatTurn(db, { problem_id = 2, message = '', histor
     .prepare('SELECT id, title, description, difficulty FROM problems WHERE id = ?')
     .get(pid)
 
-  if (!existingProblem) {
+  if (userId && !existingProblem) {
     db.prepare(
       `INSERT OR IGNORE INTO problems (id, _id, slug, title, description, input_description, output_description, samples, difficulty)
        VALUES (?, ?, ?, ?, ?, '-', '-', '[]', 'Easy')`
     ).run(pid, `OJ-00${pid}`, `problem-${pid}`, `Problem #${pid}`, `Bài tập #${pid}`)
   }
 
-  db.prepare('INSERT INTO chat_messages (problem_id, role, content) VALUES (?, ?, ?)').run(
-    pid,
-    'user',
-    trimmedMsg
-  )
+  if (userId) {
+    db.prepare(
+      'INSERT INTO chat_messages (problem_id, user_id, role, content) VALUES (?, ?, ?, ?)'
+    ).run(pid, Number(userId), 'user', trimmedMsg)
+  }
 
   const problemContext = existingProblem
     ? `Bài tập: "${existingProblem.title}" (${existingProblem.difficulty}). Mô tả: ${existingProblem.description}`
@@ -95,55 +104,69 @@ export async function processChatTurn(db, { problem_id = 2, message = '', histor
       'Mình chưa phân tích được câu hỏi này, bạn mô tả rõ hơn đoạn code đang vướng nhé!'
   }
 
-  db.prepare('INSERT INTO chat_messages (problem_id, role, content) VALUES (?, ?, ?)').run(
-    pid,
-    'assistant',
-    reply
-  )
+  if (userId) {
+    db.prepare(
+      'INSERT INTO chat_messages (problem_id, user_id, role, content) VALUES (?, ?, ?, ?)'
+    ).run(pid, Number(userId), 'assistant', reply)
+  }
 
-  return { reply, messages: getChatHistory(db, pid) }
+  return { reply, messages: getChatHistory(db, pid, userId) }
 }
 
-export function createChatMiddleware(db) {
+export function createChatMiddleware(
+  db,
+  {
+    rateLimitWindowMs = 60_000,
+    rateLimitMax = 20,
+    maxBodyBytes = MAX_CHAT_BODY_BYTES,
+  } = {}
+) {
+  const checkRateLimit = createRateLimiter({
+    windowMs: rateLimitWindowMs,
+    maxRequests: rateLimitMax,
+  })
+
   return async (req, res, next) => {
     const urlObj = new URL(req.url || '/', 'http://localhost')
     if (!urlObj.pathname.startsWith('/api/chat')) {
       return next ? next() : undefined
     }
 
-    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    const session = getSessionUser(db, req)
+    const userId = session ? Number(session.user.id) : null
 
     if (req.method === 'GET') {
       const problemId = urlObj.searchParams.get('problem_id') || 2
       try {
-        const messages = getChatHistory(db, problemId)
-        res.statusCode = 200
-        return res.end(JSON.stringify({ messages }))
+        const messages = getChatHistory(db, problemId, userId)
+        return sendJson(req, res, 200, { messages })
       } catch (err) {
-        res.statusCode = 500
-        return res.end(JSON.stringify({ error: err.message }))
+        return sendJson(req, res, 500, { error: err.message })
       }
     }
 
     if (req.method === 'POST') {
+      const ip = getClientIp(req)
+      const limit = checkRateLimit(ip)
+      res.setHeader('X-RateLimit-Remaining', String(limit.remaining))
+      if (!limit.allowed) {
+        res.setHeader('Retry-After', String(limit.retryAfterSeconds))
+        return sendJson(req, res, 429, {
+          error: 'Bạn gửi yêu cầu quá nhanh. Vui lòng thử lại sau ít phút.',
+        })
+      }
+
       try {
-        let body = req.body
-        if (!body) {
-          const chunks = []
-          for await (const chunk of req) chunks.push(chunk)
-          const raw = Buffer.concat(chunks).toString('utf8')
-          body = raw ? JSON.parse(raw) : {}
-        }
-        const result = await processChatTurn(db, body)
-        res.statusCode = 200
-        return res.end(JSON.stringify(result))
+        const body = await readJsonBody(req, maxBodyBytes)
+        const result = await processChatTurn(db, body, { userId })
+        return sendJson(req, res, 200, result)
       } catch (err) {
-        res.statusCode = err.status || 500
-        return res.end(JSON.stringify({ error: err.message || 'Lỗi server khi xử lý chat' }))
+        return sendJson(req, res, err.status || 500, {
+          error: err.message || 'Lỗi server khi xử lý chat',
+        })
       }
     }
 
-    res.statusCode = 405
-    return res.end(JSON.stringify({ error: 'Method Not Allowed' }))
+    return sendJson(req, res, 405, { error: 'Method Not Allowed' })
   }
 }

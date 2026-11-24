@@ -65,112 +65,146 @@ export function SettingsPage() {
     setTimeout(() => setSaved(false), 3000)
   }
 
+  const previewSnippet =
+    defaultLang === 'Python 3'
+      ? `def solve(nums, target):\n    seen = {}\n    for i, x in enumerate(nums):\n        if target - x in seen:\n            return [seen[target - x], i]\n        seen[x] = i`
+      : defaultLang === 'C++17'
+        ? `vector<int> solve(vector<int>& nums, int target) {\n  unordered_map<int, int> seen;\n  for (int i = 0; i < (int)nums.size(); ++i) {\n    if (seen.count(target - nums[i])) return {seen[target - nums[i]], i};\n    seen[nums[i]] = i;\n  }\n  return {};\n}`
+        : `function solve(nums, target) {\n  const seen = new Map();\n  for (let i = 0; i < nums.length; i++) {\n    if (seen.has(target - nums[i])) return [seen.get(target - nums[i]), i];\n    seen.set(nums[i], i);\n  }\n  return [];\n}`
+
   return (
     <>
       <Header />
-      <main className="page judge-page settings">
-        <h1 className="eyebrow" style={{ display: 'block', marginBottom: '1.25rem' }}>
-          {t('settings.eyebrow')}
-        </h1>
-        <section className="surface">
-          <h2>{t('settings.compilerSection')}</h2>
-
-          <label>
-            {t('settings.defaultLang')}
-            <select
-              value={defaultLang}
-              onChange={(e) =>
-                setDefaultLang(e.target.value as 'Python 3' | 'C++17' | 'JavaScript')
-              }
-            >
-              <option value="Python 3">Python 3</option>
-              <option value="C++17">C++17</option>
-              <option value="JavaScript">JavaScript</option>
-            </select>
-          </label>
-
-          <label>
-            {t('settings.fontSize')}: <strong>{fontSize}px</strong>
-            <input
-              type="range"
-              min="12"
-              max="22"
-              value={fontSize}
-              onChange={(e) => setFontSize(Number(e.target.value))}
-            />
-          </label>
-
-          <label>
-            {t('settings.theme')}
-            <select
-              value={selectedTheme}
-              onChange={(e) => setSelectedTheme(e.target.value as ThemeMode)}
-            >
-              <option value="system">
-                {t('settings.themeSystem')} (
-                {resolvedTheme === 'dark'
-                  ? t('settings.themeResolvedDark')
-                  : t('settings.themeResolvedLight')}
-                )
-              </option>
-              <option value="light">{t('settings.themeLight')}</option>
-              <option value="dark">{t('settings.themeDark')}</option>
-            </select>
-          </label>
-
-          <label>
-            {t('settings.language')}
-            <select
-              value={selectedLang}
-              onChange={(e) => setSelectedLang(e.target.value as Language)}
-            >
-              <option value="vi">{t('settings.languageVi')}</option>
-              <option value="en">{t('settings.languageEn')}</option>
-            </select>
-          </label>
-
-          <h2 style={{ marginTop: '1.5rem', marginBottom: '0.75rem' }}>
-            {t('settings.shortcutsSection')}
-          </h2>
-          <label>
-            {t('settings.shortcutRun')}
-            <input
-              type="text"
-              value={runShortcut}
-              onChange={(e) => {
-                setRunShortcut(e.target.value)
-                setShortcutError(null)
-              }}
-              placeholder={t('settings.shortcutRunPlaceholder')}
-            />
-          </label>
-
-          <label>
-            {t('settings.shortcutSubmit')}
-            <input
-              type="text"
-              value={submitShortcut}
-              onChange={(e) => {
-                setSubmitShortcut(e.target.value)
-                setShortcutError(null)
-              }}
-              placeholder={t('settings.shortcutSubmitPlaceholder')}
-            />
-          </label>
-
-          {shortcutError && (
-            <div className="input-error-msg" role="alert" style={{ marginBottom: '1rem' }}>
-              <span aria-hidden="true">⚠</span> {shortcutError}
-            </div>
-          )}
-
+      <main id="main-content" className="page judge-page settings">
+        <div className="page-title">
+          <div>
+            <span className="eyebrow">{t('settings.eyebrow')}</span>
+            <h1>{t('settings.title')}</h1>
+            <p>{t('settings.subtitle')}</p>
+          </div>
           <div className="settings-actions">
+            {saved && (
+              <span className="saved" role="status" aria-live="polite">
+                {t('settings.saved')}
+              </span>
+            )}
             <Button variant="primary" onClick={handleSave}>
               {t('settings.save')}
             </Button>
-            {saved && <span className="saved">{t('settings.saved')}</span>}
           </div>
-        </section>
+        </div>
+
+        <div className="settings-grid">
+          <section className="surface">
+            <h2>{t('settings.compilerSection')}</h2>
+
+            <label>
+              {t('settings.defaultLang')}
+              <select
+                value={defaultLang}
+                onChange={(e) =>
+                  setDefaultLang(e.target.value as 'Python 3' | 'C++17' | 'JavaScript')
+                }
+              >
+                <option value="Python 3">Python 3</option>
+                <option value="C++17">C++17</option>
+                <option value="JavaScript">JavaScript</option>
+              </select>
+            </label>
+
+            <label>
+              {t('settings.fontSize')}: <strong>{fontSize}px</strong>
+              <input
+                type="range"
+                min="12"
+                max="22"
+                value={fontSize}
+                onChange={(e) => setFontSize(Number(e.target.value))}
+              />
+            </label>
+
+            <label>
+              {t('settings.theme')}
+              <select
+                value={selectedTheme}
+                onChange={(e) => setSelectedTheme(e.target.value as ThemeMode)}
+              >
+                <option value="system">
+                  {t('settings.themeSystem')} (
+                  {resolvedTheme === 'dark'
+                    ? t('settings.themeResolvedDark')
+                    : t('settings.themeResolvedLight')}
+                  )
+                </option>
+                <option value="light">{t('settings.themeLight')}</option>
+                <option value="dark">{t('settings.themeDark')}</option>
+              </select>
+            </label>
+
+            <label>
+              {t('settings.language')}
+              <select
+                value={selectedLang}
+                onChange={(e) => setSelectedLang(e.target.value as Language)}
+              >
+                <option value="vi">{t('settings.languageVi')}</option>
+                <option value="en">{t('settings.languageEn')}</option>
+              </select>
+            </label>
+          </section>
+
+          <div className="settings-side-stack">
+            <section className="surface">
+              <h2>{t('settings.shortcutsSection')}</h2>
+              <label>
+                {t('settings.shortcutRun')}
+                <input
+                  type="text"
+                  value={runShortcut}
+                  onChange={(e) => {
+                    setRunShortcut(e.target.value)
+                    setShortcutError(null)
+                  }}
+                  placeholder={t('settings.shortcutRunPlaceholder')}
+                />
+              </label>
+
+              <label>
+                {t('settings.shortcutSubmit')}
+                <input
+                  type="text"
+                  value={submitShortcut}
+                  onChange={(e) => {
+                    setSubmitShortcut(e.target.value)
+                    setShortcutError(null)
+                  }}
+                  placeholder={t('settings.shortcutSubmitPlaceholder')}
+                />
+              </label>
+
+              {shortcutError && (
+                <div className="input-error-msg" role="alert">
+                  <span aria-hidden="true">⚠</span> {shortcutError}
+                </div>
+              )}
+            </section>
+
+            <section className="surface settings-preview-card">
+              <div className="settings-preview-head">
+                <h2>{language === 'vi' ? 'Xem trước Trình soạn thảo' : 'Live Editor Preview'}</h2>
+                <span className="meta-pill">
+                  {defaultLang} · {fontSize}px
+                </span>
+              </div>
+              <pre
+                className="settings-preview-code"
+                style={{ fontSize: `${fontSize}px` }}
+              >
+                <code>{previewSnippet}</code>
+              </pre>
+            </section>
+          </div>
+        </div>
       </main>
       <Footer />
     </>

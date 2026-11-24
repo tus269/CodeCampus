@@ -1,40 +1,334 @@
 // File: server/routes/problems.routes.js
-// Endpoint: GET /api/problems & POST /api/submissions
+// Endpoints: GET /api/problems, POST /api/judge/run, POST /api/submissions, GET /api/submissions/:id
+import { getEnvConfig } from '../config/env.js'
+import { createJudgeQueue, evaluateSubmission, getProblemTestCases } from '../judge/evaluator.js'
+import { createRateLimiter, getClientIp, readJsonBody, sendJson } from '../utils/http.js'
+import { getSessionUser } from './auth.routes.js'
 
-export function createProblemsMiddleware(db) {
+const MAX_SUBMISSION_BODY_BYTES = 64 * 1024 // 64 KB max per code submission
+
+export function createProblemsMiddleware(
+  db,
+  {
+    rateLimitWindowMs = 60_000,
+    rateLimitMax = 30,
+    maxBodyBytes = MAX_SUBMISSION_BODY_BYTES,
+    judgeConcurrency = 4,
+  } = {}
+) {
+  const checkRateLimit = createRateLimiter({
+    windowMs: rateLimitWindowMs,
+    maxRequests: rateLimitMax,
+  })
+  const judgeQueue = createJudgeQueue({ concurrency: judgeConcurrency, maxQueueSize: 50 })
+
+  async function runJudgeForProblem({ problemId, language, code, sampleOnly }) {
+    const pid = Number(problemId) || 2
+    const problemRow = db
+      .prepare('SELECT id, time_limit FROM problems WHERE id = ?')
+      .get(pid)
+
+    const testCases = getProblemTestCases(db, pid, { sampleOnly })
+    const { judge0ApiUrl, judge0ApiKey } = getEnvConfig()
+
+    return judgeQueue.enqueue(() =>
+      evaluateSubmission({
+        language: String(language),
+        code: String(code),
+        testCases,
+        timeLimitMs: Number(problemRow?.time_limit) || 1000,
+        judge0Url: judge0ApiUrl,
+        judge0ApiKey,
+      })
+    )
+  }
+
+  function syncUserXpAndLevel(userId) {
+    if (userId === null || userId === undefined) return
+    const solvedRows = db
+      .prepare(
+        `SELECT DISTINCT p.id, p.xp
+         FROM submissions s
+         JOIN problems p ON p.id = s.problem_id
+         WHERE s.user_id = ? AND s.result = 0`
+      )
+      .all(Number(userId))
+    const xp = solvedRows.reduce((sum, r) => sum + (Number(r.xp) || 40), 0)
+    const level = Math.max(1, 1 + Math.floor(xp / 150))
+    db.prepare('UPDATE users SET xp = ?, level = ? WHERE id = ?').run(xp, level, Number(userId))
+  }
+
+  function formatSubmissionRow(row) {
+    let info = {}
+    try {
+      info = JSON.parse(row.info || '{}')
+    } catch {
+      info = {}
+    }
+    const verdict =
+      info.verdict ||
+      (row.result === 0
+        ? 'Accepted'
+        : row.result === -2
+          ? 'Compile Error'
+          : row.result === 1
+            ? 'Time Limit Exceeded'
+            : row.result === 4
+              ? 'Runtime Error'
+              : 'Wrong Answer')
+    return {
+      id: `SUB-${row.id}`,
+      problemId: Number(row.problem_id),
+      problemSlug: row.slug || `problem-${row.problem_id}`,
+      problemTitle: row.title || `Problem #${row.problem_id}`,
+      difficulty: row.difficulty || 'Easy',
+      verdict,
+      language: row.language,
+      runtime: row.runtime_ms ? `${row.runtime_ms} ms` : 'N/A',
+      memory: row.memory_mb ? `${row.memory_mb} MB` : 'N/A',
+      submittedAt: row.create_time || 'Just now',
+      passedCases: info.passedCases || '0 / 0',
+      code: row.code || '',
+    }
+  }
+
   return async (req, res, next) => {
     const urlObj = new URL(req.url || '/', 'http://localhost')
 
     if (urlObj.pathname === '/api/problems' && req.method === 'GET') {
-      res.setHeader('Content-Type', 'application/json; charset=utf-8')
-      const problems = db.prepare('SELECT * FROM problems ORDER BY id ASC').all()
-      res.statusCode = 200
-      return res.end(JSON.stringify({ problems }))
+      const rows = db
+        .prepare(
+          `SELECT p.*, COUNT(tc.id) AS testCaseCount
+           FROM problems p
+           LEFT JOIN problem_test_cases tc ON tc.problem_id = p.id
+           GROUP BY p.id
+           ORDER BY p.id ASC`
+        )
+        .all()
+      const problems = rows.map((row) => ({
+        ...row,
+        testCaseCount: Number(row.testCaseCount || 0),
+      }))
+      return sendJson(req, res, 200, { problems, data: problems })
     }
 
-    if (urlObj.pathname === '/api/submissions' && req.method === 'POST') {
-      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    // GET /api/submissions — list authenticated user's persisted submissions from SQLite
+    if (urlObj.pathname === '/api/submissions' && req.method === 'GET') {
+      const session = getSessionUser(db, req)
+      if (!session) {
+        return sendJson(req, res, 200, { authenticated: false, submissions: [] })
+      }
+      const userId = Number(session.user.id)
+      const problemIdParam = urlObj.searchParams.get('problem_id')
+      const pid = problemIdParam ? Number(problemIdParam) : null
+      const rows =
+        pid && Number.isFinite(pid)
+          ? db
+              .prepare(
+                `SELECT s.id, s.problem_id, s.language, s.code, s.result, s.runtime_ms, s.memory_mb, s.info, s.create_time,
+                        p.slug, p.title, p.difficulty
+                 FROM submissions s
+                 LEFT JOIN problems p ON p.id = s.problem_id
+                 WHERE s.user_id = ? AND s.problem_id = ?
+                 ORDER BY s.id DESC
+                 LIMIT 100`
+              )
+              .all(userId, pid)
+          : db
+              .prepare(
+                `SELECT s.id, s.problem_id, s.language, s.code, s.result, s.runtime_ms, s.memory_mb, s.info, s.create_time,
+                        p.slug, p.title, p.difficulty
+                 FROM submissions s
+                 LEFT JOIN problems p ON p.id = s.problem_id
+                 WHERE s.user_id = ?
+                 ORDER BY s.id DESC
+                 LIMIT 100`
+              )
+              .all(userId)
+
+      return sendJson(req, res, 200, {
+        authenticated: true,
+        submissions: rows.map(formatSubmissionRow),
+      })
+    }
+
+    // GET /api/submissions/:id — retrieve persisted verdict for polling (ownership enforced)
+    if (urlObj.pathname.startsWith('/api/submissions/') && req.method === 'GET') {
+      const idParam = urlObj.pathname.slice('/api/submissions/'.length).trim()
+      const numericId = Number(idParam.replace(/^SUB-/i, ''))
+      if (!Number.isFinite(numericId)) {
+        return sendJson(req, res, 404, { error: 'Submission not found' })
+      }
+      const row = db
+        .prepare(
+          'SELECT id, problem_id, user_id, language, result, runtime_ms, memory_mb, info, create_time FROM submissions WHERE id = ?'
+        )
+        .get(numericId)
+      if (!row) {
+        return sendJson(req, res, 404, { error: 'Submission not found' })
+      }
+      if (row.user_id !== null && row.user_id !== undefined) {
+        const session = getSessionUser(db, req)
+        if (!session) {
+          return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để xem bài nộp này.' })
+        }
+        if (Number(session.user.id) !== Number(row.user_id)) {
+          return sendJson(req, res, 403, { error: 'Bạn không có quyền xem bài nộp của người khác.' })
+        }
+      }
+      let info = {}
       try {
-        const chunks = []
-        for await (const chunk of req) chunks.push(chunk)
-        const raw = Buffer.concat(chunks).toString('utf8')
-        const { problem_id = 2, language = 'Python 3', code = '' } = raw ? JSON.parse(raw) : {}
+        info = JSON.parse(row.info || '{}')
+      } catch {
+        info = {}
+      }
+      return sendJson(req, res, 200, {
+        id: `SUB-${row.id}`,
+        verdict: info.verdict || (row.result === 0 ? 'Accepted' : 'Wrong Answer'),
+        runtime: row.runtime_ms ? `${row.runtime_ms} ms` : 'N/A',
+        memory: row.memory_mb ? `${row.memory_mb} MB` : 'N/A',
+        passedCases: info.passedCases || '0 / 0',
+        output: info.output || '',
+        expected: info.expected || '',
+        detail: info.detail || '',
+        judgeMode: info.judgeMode || 'sandbox-vm',
+      })
+    }
 
-        db.prepare(
-          'INSERT INTO submissions (problem_id, language, code, result, runtime_ms, memory_mb) VALUES (?, ?, ?, 0, 31, 14.1)'
-        ).run(Number(problem_id) || 2, String(language), String(code))
+    // POST /api/judge/run — grade against sample test cases only (no DB submission insert)
+    if (urlObj.pathname === '/api/judge/run' && req.method === 'POST') {
+      const limit = checkRateLimit(getClientIp(req))
+      res.setHeader('X-RateLimit-Remaining', String(limit.remaining))
+      if (!limit.allowed) {
+        res.setHeader('Retry-After', String(limit.retryAfterSeconds))
+        return sendJson(req, res, 429, {
+          error: 'Bạn chạy thử quá nhanh. Vui lòng thử lại sau ít giây.',
+        })
+      }
 
-        const history = db
-          .prepare(
-            'SELECT id, problem_id, language, result, runtime_ms, memory_mb, create_time FROM submissions WHERE problem_id = ? ORDER BY id DESC LIMIT 10'
-          )
-          .all(Number(problem_id) || 2)
-
-        res.statusCode = 200
-        return res.end(JSON.stringify({ status: 'Accepted', submissions: history }))
+      try {
+        const { problem_id = 2, language = 'Python 3', code = '' } = await readJsonBody(
+          req,
+          maxBodyBytes
+        )
+        const verdict = await runJudgeForProblem({
+          problemId: problem_id,
+          language,
+          code,
+          sampleOnly: true,
+        })
+        return sendJson(req, res, 200, {
+          verdict: verdict.verdict,
+          status: verdict.status,
+          judgeMode: verdict.judgeMode,
+          runtime_ms: verdict.runtime_ms,
+          memory_mb: verdict.memory_mb,
+          passedCount: verdict.passedCount,
+          totalCount: verdict.totalCount,
+          passedCases: verdict.passedCases,
+          output: verdict.output,
+          expected: verdict.expected,
+          detail: verdict.detail,
+        })
       } catch (err) {
-        res.statusCode = 500
-        return res.end(JSON.stringify({ error: err.message }))
+        return sendJson(req, res, err.status || 500, { error: err.message })
+      }
+    }
+
+    // POST /api/submissions — grade against ALL sample + hidden test cases and persist to SQLite
+    if (urlObj.pathname === '/api/submissions' && req.method === 'POST') {
+      const limit = checkRateLimit(getClientIp(req))
+      res.setHeader('X-RateLimit-Remaining', String(limit.remaining))
+      if (!limit.allowed) {
+        res.setHeader('Retry-After', String(limit.retryAfterSeconds))
+        return sendJson(req, res, 429, {
+          error: 'Bạn nộp bài quá nhanh. Vui lòng thử lại sau ít giây.',
+        })
+      }
+
+      try {
+        const { problem_id = 2, language = 'Python 3', code = '' } = await readJsonBody(
+          req,
+          maxBodyBytes
+        )
+        const pid = Number(problem_id) || 2
+        const verdict = await runJudgeForProblem({
+          problemId: pid,
+          language,
+          code,
+          sampleOnly: false,
+        })
+
+        const session = getSessionUser(db, req)
+        const userId = session ? Number(session.user.id) : null
+
+        // Ensure problem exists before inserting FK submission
+        const existingProb = db.prepare('SELECT id FROM problems WHERE id = ?').get(pid)
+        if (!existingProb) {
+          db.prepare(
+            `INSERT OR IGNORE INTO problems (id, _id, slug, title, description, input_description, output_description, samples, difficulty)
+             VALUES (?, ?, ?, ?, '-', '-', '-', '[]', 'Easy')`
+          ).run(pid, `OJ-${String(pid).padStart(3, '0')}`, `problem-${pid}`, `Problem #${pid}`)
+        }
+
+        const insertRes = db
+          .prepare(
+            'INSERT INTO submissions (problem_id, user_id, language, code, result, runtime_ms, memory_mb, info) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+          )
+          .run(
+            pid,
+            userId,
+            String(language),
+            String(code),
+            verdict.resultCode,
+            verdict.runtime_ms,
+            verdict.memory_mb,
+            JSON.stringify({
+              verdict: verdict.verdict,
+              passedCases: verdict.passedCases,
+              passedCount: verdict.passedCount,
+              totalCount: verdict.totalCount,
+              output: verdict.output,
+              expected: verdict.expected,
+              judgeMode: verdict.judgeMode,
+              detail: verdict.detail,
+            })
+          )
+
+        if (userId !== null && verdict.resultCode === 0) {
+          syncUserXpAndLevel(userId)
+        }
+
+        const history =
+          userId !== null
+            ? db
+                .prepare(
+                  'SELECT id, problem_id, language, result, runtime_ms, memory_mb, create_time FROM submissions WHERE problem_id = ? AND user_id = ? ORDER BY id DESC LIMIT 10'
+                )
+                .all(pid, userId)
+            : db
+                .prepare(
+                  'SELECT id, problem_id, language, result, runtime_ms, memory_mb, create_time FROM submissions WHERE id = ?'
+                )
+                .all(insertRes.lastInsertRowid)
+
+        return sendJson(req, res, 200, {
+          id: `SUB-${insertRes.lastInsertRowid}`,
+          verdict: verdict.verdict,
+          status: verdict.status,
+          judgeMode: verdict.judgeMode,
+          runtime_ms: verdict.runtime_ms,
+          memory_mb: verdict.memory_mb,
+          passedCount: verdict.passedCount,
+          totalCount: verdict.totalCount,
+          passedCases: verdict.passedCases,
+          output: verdict.output,
+          expected: verdict.expected,
+          detail: verdict.detail,
+          submissions: history,
+        })
+      } catch (err) {
+        return sendJson(req, res, err.status || 500, { error: err.message })
       }
     }
 

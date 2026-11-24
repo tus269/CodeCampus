@@ -1,9 +1,8 @@
 import { memo, useCallback, useEffect, useState } from 'react'
 import { nav } from '../../data'
-import { useNow, useProgression, useTheme } from '../../hooks'
+import { useAuth, useProgression, useTheme } from '../../hooks'
 import { useT } from '../../i18n'
-import { formatDate, formatTime } from '../../utils/format'
-import { go } from '../../utils/router'
+import { focusMainOrHeading, go } from '../../utils/router'
 import { Button, Icon, Logo } from '../common'
 
 const navKeyMap: Record<string, string> = {
@@ -18,27 +17,6 @@ const navKeyMap: Record<string, string> = {
   '/settings': 'nav.settings',
 }
 
-/**
- * 1. LiveClock: Cô lập cập nhật đồng hồ (60s một lần), memoized để không kéo theo re-render của Header.
- */
-const LiveClock = memo(function LiveClock() {
-  const now = useNow(60000)
-  const { locale, t } = useT()
-  const formattedTime = formatTime(now, locale)
-  const formattedDate = formatDate(now, locale)
-
-  return (
-    <div className="live-time-pill" title={t('header.timePill')} aria-hidden="true">
-      <span className="time-dot" />
-      <b className="live-time">{formattedTime}</b>
-      <small className="live-date">{formattedDate}</small>
-    </div>
-  )
-})
-
-/**
- * 2. HeaderNav: Thanh điều hướng memoized, chỉ re-render khi route hoặc trạng thái mở menu mobile đổi.
- */
 interface HeaderNavProps {
   currentPath: string
   open: boolean
@@ -55,14 +33,19 @@ const HeaderNav = memo(function HeaderNav({ currentPath, open, onNavigate }: Hea
           currentPath === path || (path !== '/' && currentPath.startsWith(path))
         const displayLabel = navKeyMap[path] ? t(navKeyMap[path]) : label
         return (
-          <button
-            type="button"
+          <a
+            href={path}
             key={path}
-            onClick={() => onNavigate(path)}
+            aria-current={isActive ? 'page' : undefined}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+              e.preventDefault()
+              onNavigate(path)
+            }}
             className={isActive ? 'active' : ''}
           >
             {displayLabel}
-          </button>
+          </a>
         )
       })}
     </nav>
@@ -70,127 +53,72 @@ const HeaderNav = memo(function HeaderNav({ currentPath, open, onNavigate }: Hea
 })
 
 /**
- * 3. DesktopHud: Hiển thị Level, XP, Streak trên desktop (>=768px).
- * Sử dụng useProgression() - chỉ re-render khi XP/Level/Streak thực sự thay đổi!
+ * Hiển thị gọn 1 pill tiến trình + avatar khi đã đăng nhập; khi là khách chỉ hiện nút Đăng nhập.
  */
-const DesktopHud = memo(function DesktopHud() {
+const UserHud = memo(function UserHud() {
   const { level, totalXp, streakDays } = useProgression()
+  const { user } = useAuth()
   const { t } = useT()
 
-  return (
-    <div className="user-hud desktop-hud" title={t('header.progressionTitle')}>
-      <span className="accent-badge">
-        <small>{t('header.level')}</small>
-        <b>{String(level).padStart(2, '0')}</b>
-      </span>
-      <span className="accent-badge">
-        <small>{t('header.xp')}</small>
-        <b>{totalXp.toLocaleString()}</b>
-      </span>
-      <span className="accent-badge">
-        <small>{t('header.streak')}</small>
-        <b>🔥 {t('header.streakDaysShort', { days: streakDays })}</b>
-      </span>
-      <button
-        type="button"
-        className="hud-avatar"
-        onClick={() => go('/profile/alex')}
-        aria-label={t('header.profileAria')}
-        title={t('header.profileTitle')}
-      >
-        AC
-      </button>
-    </div>
-  )
-})
+  if (!user) {
+    return (
+      <Button variant="primary" onClick={() => go('/login')}>
+        {t('header.signIn')}
+      </Button>
+    )
+  }
 
-/**
- * 4. CompactHud: Gom Level/XP/Streak thành 1 pill trên mobile (<768px).
- * Sử dụng useProgression() - chỉ re-render khi tiến trình thay đổi.
- */
-const CompactHud = memo(function CompactHud() {
-  const { level, totalXp, formattedXp, streakDays } = useProgression()
-  const { t } = useT()
+  const displayLevel = user.level ?? level
+  const displayXp = user.xp ?? totalXp
+  const compactXp =
+    displayXp >= 1000 ? `${(displayXp / 1000).toFixed(1)}k` : displayXp.toLocaleString()
 
   return (
     <div
-      className="user-hud compact-hud"
+      className="user-hud"
       title={t('header.progressionDetailTitle', {
-        level,
-        xp: totalXp.toLocaleString(),
+        level: displayLevel,
+        xp: displayXp.toLocaleString(),
         days: streakDays,
       })}
     >
       <span className="accent-badge-compact">
-        <b>
-          {t('header.level')}.{level}
-        </b>{' '}
-        · {formattedXp} XP · 🔥{t('header.streakDaysShort', { days: streakDays })}
+        <b>Lv.{String(displayLevel).padStart(2, '0')}</b> · {compactXp} XP
       </span>
       <button
         type="button"
         className="hud-avatar"
-        onClick={() => go('/profile/alex')}
-        aria-label={t('header.profileAria')}
-        title={t('header.profileTitle')}
+        onClick={() => go(`/profile/${user.username}`)}
+        aria-label={`${t('header.profileAria')}: ${user.displayName}`}
+        title={`${user.displayName} (@${user.username})`}
       >
-        AC
+        {user.avatarInitials}
       </button>
     </div>
   )
 })
 
 /**
- * 5. ThemeToggleGroup: Nút bật/tắt Light/Dark mode memoized.
- * Chỉ re-render khi resolvedTheme thay đổi.
+ * Một nút icon duy nhất chuyển nhanh Sáng / Tối, giảm nhiễu thị giác trên thanh Header.
  */
-const ThemeToggleGroup = memo(function ThemeToggleGroup() {
-  const { resolvedTheme, setTheme } = useTheme()
+const ThemeToggleBtn = memo(function ThemeToggleBtn() {
+  const { resolvedTheme, toggleTheme } = useTheme()
   const { t } = useT()
+  const isDark = resolvedTheme === 'dark'
 
   return (
-    <div className="theme-toggle-group" role="group" aria-label={t('header.themeToggleAria')}>
-      <button
-        type="button"
-        className={`theme-opt ${resolvedTheme === 'light' ? 'active' : ''}`}
-        onClick={() => setTheme('light')}
-        aria-pressed={resolvedTheme === 'light'}
-        aria-label={t('header.themeLight')}
-        title={t('header.themeLightTitle')}
-      >
-        <Icon name="sun" />
-        <span>{t('header.themeLight')}</span>
-      </button>
-      <button
-        type="button"
-        className={`theme-opt ${resolvedTheme === 'dark' ? 'active' : ''}`}
-        onClick={() => setTheme('dark')}
-        aria-pressed={resolvedTheme === 'dark'}
-        aria-label={t('header.themeDark')}
-        title={t('header.themeDarkTitle')}
-      >
-        <Icon name="moon" />
-        <span>{t('header.themeDark')}</span>
-      </button>
-    </div>
+    <button
+      type="button"
+      className="header-settings-btn theme-toggle-single"
+      onClick={toggleTheme}
+      aria-label={isDark ? t('header.themeLight') : t('header.themeDark')}
+      title={isDark ? t('header.themeLightTitle') : t('header.themeDarkTitle')}
+    >
+      <Icon name={isDark ? 'sun' : 'moon'} />
+    </button>
   )
 })
 
-/**
- * 6. HeaderCta: Nút CTA Start Coding memoized.
- */
-const HeaderCta = memo(function HeaderCta() {
-  const { t } = useT()
-  return (
-    <Button variant="primary" className="header-cta-btn" onClick={() => go('/learn')}>
-      {t('header.startCoding')}
-    </Button>
-  )
-})
-
-/**
- * 7. HeaderSettingsBtn: Nút icon cài đặt (răng cưa) cạnh nút Start Coding memoized.
- */
 interface HeaderSettingsBtnProps {
   active: boolean
   onNavigate: (path: string) => void
@@ -214,13 +142,15 @@ const HeaderSettingsBtn = memo(function HeaderSettingsBtn({
   )
 })
 
-/**
- * Header chính: Kết hợp các subcomponents đã memoize.
- */
-export function Header() {
+export interface HeaderProps {
+  showBack?: boolean
+  backFallback?: string
+}
+
+export function Header({ showBack = true, backFallback = '/' }: HeaderProps = {}) {
   const [open, setOpen] = useState(false)
   const [currentPath, setCurrentPath] = useState(() => location.pathname)
-  const { t } = useT()
+  const { t, language } = useT()
 
   useEffect(() => {
     const syncNav = () => setCurrentPath(location.pathname)
@@ -233,33 +163,51 @@ export function Header() {
     setOpen(false)
   }, [])
 
+  const handleBack = useCallback(() => {
+    if (window.history.length > 1) {
+      window.history.back()
+    } else {
+      go(backFallback)
+    }
+  }, [backFallback])
+
+  const shouldShowBack = showBack && currentPath !== '/' && currentPath !== ''
+  const backLabel = language === 'vi' ? 'Quay lại' : 'Go back'
+
   return (
     <header className="header">
-      <Logo />
+      <a
+        href="#main-content"
+        className="skip-link visually-hidden"
+        onClick={(e) => {
+          e.preventDefault()
+          focusMainOrHeading()
+        }}
+      >
+        {t('common.skipToContent')}
+      </a>
+      <div className="header-brand-group">
+        {shouldShowBack && (
+          <button
+            type="button"
+            className="header-settings-btn header-back-btn"
+            onClick={handleBack}
+            aria-label={backLabel}
+            title={backLabel}
+          >
+            <Icon name="arrow-left" />
+          </button>
+        )}
+        <Logo />
+      </div>
       <HeaderNav currentPath={currentPath} open={open} onNavigate={handleNavigate} />
       <div className="head-actions">
-        {/* Live Clock: tự cập nhật độc lập mỗi phút, aria-hidden */}
-        <LiveClock />
-
-        {/* Desktop User HUD: Level/XP/Streak tách biệt, render từ ProgressionContext */}
-        <DesktopHud />
-
-        {/* Compact User HUD cho mobile */}
-        <CompactHud />
-
-        {/* Theme Toggle Group */}
-        <ThemeToggleGroup />
-
-        {/* Call to action */}
-        <HeaderCta />
-
-        {/* Nút icon cài đặt răng cưa */}
+        <ThemeToggleBtn />
         <HeaderSettingsBtn
           active={currentPath === '/settings'}
           onNavigate={handleNavigate}
         />
-
-        {/* Menu Toggle cho mobile */}
+        <UserHud />
         <button
           type="button"
           className="menu"

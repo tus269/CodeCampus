@@ -56,11 +56,15 @@ const learnPreContent = `
   </main>
 `
 
+const normalizedHtml = baseHtml.replace(/<html\s+lang="[^"]*">/, '<html lang="vi">')
+
 // Inject home prerender directly into dist/index.html
-const prerenderedHome = baseHtml.replace(
-  '<div id="root"></div>',
-  `<div id="root">${homePreContent}</div>`
-)
+const prerenderedHome = normalizedHtml
+  .replace(
+    /<title>[^<]*<\/title>/,
+    '<title>CodeCampus — Academic Online Judge &amp; Push your Coding Limits</title>'
+  )
+  .replace('<div id="root"></div>', `<div id="root">${homePreContent}</div>`)
 fs.writeFileSync(indexPath, prerenderedHome, 'utf8')
 console.log('[Prerender] Successfully generated prerendered HTML for / (dist/index.html)')
 
@@ -69,8 +73,8 @@ const learnDir = path.join(distDir, 'learn')
 if (!fs.existsSync(learnDir)) {
   fs.mkdirSync(learnDir, { recursive: true })
 }
-const prerenderedLearn = baseHtml
-  .replace('<title><!-- figma:title --></title>', '<title>Lộ trình học tập thuật toán · CodeCampus</title>')
+const prerenderedLearn = normalizedHtml
+  .replace(/<title>[^<]*<\/title>/, '<title>Lộ trình học tập thuật toán · CodeCampus</title>')
   .replace(
     '<meta name="description" content="Nền tảng luyện tập lập trình thuật toán và chấm bài trực tuyến phong cách học thuật Navy & Ivory kết hợp hành trình khám phá trực quan." />',
     '<meta name="description" content="Khám phá các lộ trình học tập cấu trúc dữ liệu và giải thuật theo chủ đề từ nhập môn đến nâng cao trên CodeCampus." />'

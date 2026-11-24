@@ -44,7 +44,17 @@ export function SubmissionsPage() {
     retry,
     setData: setSubmissionsData,
   } = useFetch<SubmissionEntry[]>(async () => {
-    await new Promise((r) => setTimeout(r, 140))
+    try {
+      const res = await fetch('/api/submissions', { credentials: 'same-origin' })
+      if (res.ok) {
+        const json = await res.json()
+        if (json?.authenticated === true && Array.isArray(json.submissions)) {
+          return json.submissions as SubmissionEntry[]
+        }
+      }
+    } catch {
+      // Fallback sang bộ nhớ cục bộ nếu offline
+    }
     return getSubmissions()
   }, [])
 

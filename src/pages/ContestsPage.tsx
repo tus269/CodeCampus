@@ -14,6 +14,7 @@ import { useFetch, useNow, usePageMeta } from '../hooks'
 import { localize, useT } from '../i18n'
 import { formatContestTime } from '../utils/format'
 import { go } from '../utils/router'
+import { getActiveUserScope } from '../utils/solvedSlugs'
 import { safeGet, safeSet } from '../utils/storage'
 
 const ContestHeroCountdown = memo(function ContestHeroCountdown() {
@@ -47,9 +48,42 @@ export function ContestsPage() {
   })
 
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'LIVE' | 'UPCOMING' | 'PAST'>('ALL')
+  const [userScope, setUserScope] = useState(() => getActiveUserScope())
+  const contestStorageKey = `contest_regs:${userScope}`
   const [registeredIds, setRegisteredIds] = useState<string[]>(() => {
-    return safeGet<string[]>('contest_regs', ['weekly-arena-48'])
+    return safeGet<string[]>(contestStorageKey, userScope === 'guest' ? ['weekly-arena-48'] : [])
   })
+
+  // Đồng bộ đăng ký kỳ thi từ SQLite khi đã đăng nhập
+  useEffect(() => {
+    let active = true
+    const syncProgress = () => {
+      const scope = getActiveUserScope()
+      setUserScope(scope)
+      fetch('/api/progress', { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!active) return
+          if (json?.authenticated === true && Array.isArray(json.contestRegistrations)) {
+            setRegisteredIds(json.contestRegistrations)
+            safeSet(`contest_regs:${scope}`, json.contestRegistrations)
+          } else {
+            setRegisteredIds(
+              safeGet<string[]>(`contest_regs:${scope}`, scope === 'guest' ? ['weekly-arena-48'] : [])
+            )
+          }
+        })
+        .catch(() => {
+          // Offline fallback
+        })
+    }
+    syncProgress()
+    window.addEventListener('codecampus:auth', syncProgress)
+    return () => {
+      active = false
+      window.removeEventListener('codecampus:auth', syncProgress)
+    }
+  }, [])
 
   // useFetch tích hợp tải bất đồng bộ có loading, error và retry
   const {
@@ -58,25 +92,43 @@ export function ContestsPage() {
     error,
     retry,
   } = useFetch<typeof contests>(async () => {
-    await new Promise((r) => setTimeout(r, 140))
     return contests
   }, [])
 
   const contestList = fetchedContests || contests
 
   useEffect(() => {
-    safeSet('contest_regs', registeredIds)
-  }, [registeredIds])
+    safeSet(contestStorageKey, registeredIds)
+  }, [contestStorageKey, registeredIds])
 
-  const toggleRegister = (id: string) => {
+  const toggleRegister = async (id: string) => {
     setRegisteredIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     )
+    try {
+      const res = await fetch('/api/progress/contests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ contestId: id }),
+      })
+      if (res.ok) {
+        const json = await res.json()
+        if (Array.isArray(json?.contestRegistrations)) {
+          setRegisteredIds(json.contestRegistrations)
+        }
+      }
+    } catch {
+      // Giữ đồng bộ cục bộ nếu offline
+    }
   }
 
   const liveContest = contestList[0] || contests[0]
+  // Tránh lặp lại kỳ thi đang diễn ra đã hiển thị ở Hero Featured khi bộ lọc là ALL
   const visibleContests = contestList.filter(
-    (c) => filterStatus === 'ALL' || c.status === filterStatus
+    (c) =>
+      (filterStatus === 'ALL' && c.id !== liveContest?.id) ||
+      (filterStatus !== 'ALL' && c.status === filterStatus)
   )
 
   const isFiltered = filterStatus !== 'ALL'
@@ -283,20 +335,7 @@ export function ContestsPage() {
                           count: c.participants + (isReg ? 1 : 0),
                         })}
                       </span>
-                      <span>🏆 {localize(c.badgeReward, language)}</span>
                       <span className="xp">+{c.xpReward} XP</span>
-                    </div>
-                    <div className="contest-prob-mini">
-                      {c.problems.map((p) => (
-                        <button
-                          type="button"
-                          key={p.slug}
-                          className="tag tag-clickable"
-                          onClick={() => go(`/problems/${p.slug}`)}
-                        >
-                          {localize(p.title, language)} (+{p.xp} XP)
-                        </button>
-                      ))}
                     </div>
                     <div className="contest-card-foot">
                       {c.status !== 'PAST' ? (

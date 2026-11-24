@@ -57,7 +57,7 @@ export function ChatAssistant({ problemId, problemTitle, problemHint }: ChatAssi
 
   useEffect(() => {
     let active = true
-    fetch(`/api/chat?problem_id=${problemId}`)
+    fetch(`/api/chat?problem_id=${problemId}`, { credentials: 'same-origin' })
       .then((res) => (res.ok ? res.json() : { messages: [] }))
       .then((data) => {
         if (!active) return
@@ -105,6 +105,7 @@ export function ChatAssistant({ problemId, problemTitle, problemHint }: ChatAssi
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({
           problem_id: problemId,
           message: trimmed,

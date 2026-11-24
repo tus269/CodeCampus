@@ -6,6 +6,7 @@ import { learnTracks } from '../data'
 import { usePageMeta } from '../hooks'
 import { localize, useT } from '../i18n'
 import { go } from '../utils/router'
+import { getActiveUserScope } from '../utils/solvedSlugs'
 import { safeGet, safeSet } from '../utils/storage'
 
 export function LearnPage({ slug }: { slug?: string }) {
@@ -20,13 +21,51 @@ export function LearnPage({ slug }: { slug?: string }) {
       : t('learn.metaDesc'),
   })
 
+  const [userScope, setUserScope] = useState(() => getActiveUserScope())
+  const learnStorageKey = `learn_completed:${userScope}`
   const [completedIds, setCompletedIds] = useState<string[]>(() => {
-    return safeGet<string[]>('learn_completed', ['pf-1', 'pf-2', 'as-1', 'ss-1'])
+    return safeGet<string[]>(
+      learnStorageKey,
+      userScope === 'guest' ? ['pf-1', 'pf-2', 'as-1', 'ss-1'] : []
+    )
   })
 
   useEffect(() => {
-    safeSet('learn_completed', completedIds)
-  }, [completedIds])
+    let active = true
+    const syncLessons = () => {
+      const scope = getActiveUserScope()
+      setUserScope(scope)
+      fetch('/api/progress', { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!active) return
+          if (json?.authenticated === true && Array.isArray(json.completedLessons)) {
+            setCompletedIds(json.completedLessons)
+            safeSet(`learn_completed:${scope}`, json.completedLessons)
+          } else {
+            setCompletedIds(
+              safeGet<string[]>(
+                `learn_completed:${scope}`,
+                scope === 'guest' ? ['pf-1', 'pf-2', 'as-1', 'ss-1'] : []
+              )
+            )
+          }
+        })
+        .catch(() => {
+          // Offline fallback
+        })
+    }
+    syncLessons()
+    window.addEventListener('codecampus:auth', syncLessons)
+    return () => {
+      active = false
+      window.removeEventListener('codecampus:auth', syncLessons)
+    }
+  }, [])
+
+  useEffect(() => {
+    safeSet(learnStorageKey, completedIds)
+  }, [learnStorageKey, completedIds])
 
   const allLessons = activeTrack
     ? activeTrack.chapters.flatMap((ch) => ch.lessons)
@@ -41,10 +80,26 @@ export function LearnPage({ slug }: { slug?: string }) {
     }
   }, [decodedSlug])
 
-  const toggleComplete = (id: string) => {
+  const toggleComplete = async (id: string) => {
     setCompletedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     )
+    try {
+      const res = await fetch('/api/progress/lessons', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ lessonId: id }),
+      })
+      if (res.ok) {
+        const json = await res.json()
+        if (Array.isArray(json?.completedLessons)) {
+          setCompletedIds(json.completedLessons)
+        }
+      }
+    } catch {
+      // Offline fallback
+    }
   }
 
   const getLessonTypeLabel = (type: 'Lesson' | 'Practice' | 'Boss') => {
@@ -63,7 +118,7 @@ export function LearnPage({ slug }: { slug?: string }) {
 
     return (
       <>
-        <Header />
+        <Header showBack={false} />
         <main className="page judge-page learn-detail-page">
           <div className="learn-back-row">
             <button type="button" className="back-pill" onClick={() => go('/learn')}>
