@@ -4,7 +4,7 @@ import { useAuth, usePageMeta } from '../hooks'
 import { useT } from '../i18n'
 import { go } from '../utils/router'
 
-// Regex theo yêu cầu kỹ thuật:
+// Quy tắc kiểm tra dữ liệu nhập:
 // Email đơn giản: có ký tự trước và sau @, tên miền có dấu chấm
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 // Mật khẩu ≥ 8 ký tự, bao gồm cả chữ và số

@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS user_lesson_progress (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
--- Performance indexes for per-user queries (P2)
+-- Performance indexes for per-user queries
 CREATE INDEX IF NOT EXISTS idx_submissions_user_time ON submissions(user_id, create_time DESC);
 CREATE INDEX IF NOT EXISTS idx_submissions_user_result ON submissions(user_id, result, problem_id);
 CREATE INDEX IF NOT EXISTS idx_chat_user_problem ON chat_messages(user_id, problem_id, id ASC);

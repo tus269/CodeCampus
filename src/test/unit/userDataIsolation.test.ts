@@ -9,7 +9,7 @@ import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { createApiMiddleware, createRequestHandler } from '../../../server/index.js'
 
-describe('P0 Data Isolation: Per-User Chat & Submission Access Control', () => {
+describe('Per-user chat & submission access control', () => {
   let tmpDir: string
   let dbPath: string
   let db: ReturnType<typeof initDatabase>

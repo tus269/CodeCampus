@@ -22,7 +22,7 @@ function wrap(ui: React.ReactElement) {
   )
 }
 
-describe('UI Declutter & Progressive Disclosure (Distill Pass)', () => {
+describe('UI layout & progressive disclosure', () => {
   beforeEach(() => {
     localStorage.clear()
     vi.stubGlobal(

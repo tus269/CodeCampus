@@ -16,7 +16,7 @@ function readCssFiles(): Array<{ rel: string; content: string }> {
     }))
 }
 
-describe('Web Interface Guidelines & Modern Web Guidance Polish', () => {
+describe('Web standards: manifest, CSS & document shell', () => {
   it('ships valid public/manifest.webmanifest and links it + theme-color in index.html', () => {
     const manifestPath = path.join(ROOT, 'public/manifest.webmanifest')
     expect(fs.existsSync(manifestPath)).toBe(true)
@@ -77,7 +77,11 @@ describe('Web Interface Guidelines & Modern Web Guidance Polish', () => {
     expect(home).not.toContain('leaderboard.mockTag')
   })
 
-  it('prerender script normalizes <html lang="vi"> and real CodeCampus <title> instead of Figma Make App', () => {
+  it('ships a real <html lang> and <title> in index.html and the prerendered pages', () => {
+    const shell = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
+    expect(shell).toContain('<html lang="vi">')
+    expect(shell).toMatch(/<title>CodeCampus[^<]+<\/title>/)
+
     const prerender = fs.readFileSync(path.join(ROOT, 'scripts/prerender.mjs'), 'utf8')
     expect(prerender).toContain('lang="vi"')
     expect(prerender).toContain('CodeCampus — Academic Online Judge')

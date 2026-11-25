@@ -12,7 +12,7 @@ import { MIME_TYPES, createRateLimiter, getCacheControl, readJsonBody, resolveSa
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { buildContentSecurityPolicy, computeInlineScriptHashes, parseAllowedOrigins } from '../../../server/utils/security.js'
 
-describe('Production Server Hardening (2A)', () => {
+describe('HTTP server: static files, caching, limits & security headers', () => {
   it('supports modern static MIME types (.woff2, .webp, .gif, .xml, .txt)', () => {
     expect(MIME_TYPES['.woff2']).toBe('font/woff2')
     expect(MIME_TYPES['.webp']).toBe('image/webp')
@@ -172,7 +172,7 @@ describe('Production Server Hardening (2A)', () => {
       expect(blocked.headers['access-control-allow-origin']).toBeUndefined()
     })
 
-    it('sets Phase 3 HTTP security headers, hash-based CSP, and HSTS on HTTPS', async () => {
+    it('sets HTTP security headers, hash-based CSP, and HSTS on HTTPS', async () => {
       const hashes = computeInlineScriptHashes(path.join(tmpDir, 'index.html'))
       expect(hashes).toHaveLength(1)
       expect(hashes[0]).toMatch(/^'sha256-[A-Za-z0-9+/=]+'$/)

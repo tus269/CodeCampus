@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 
-describe('P2 Schema & Persistence Hygiene: schema_migrations, User Indexes & Integrity', () => {
+describe('Schema migrations, user indexes & integrity', () => {
   let tmpDir: string
   let dbPath: string
   let db: ReturnType<typeof initDatabase>

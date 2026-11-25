@@ -20,14 +20,13 @@ playwright.config.ts
 vitest.config.ts
 src/test
 
-# AI agent metadata & heavy Figma reference assets (keep .figma/make/site.json for vite.config.ts)
+# Personal editor / assistant tooling
 .agents
+.claude*
+.cursor*
+.figma
 AGENTS.md
 skills-lock.json
-.figma/*
-!.figma/make
-.figma/make/*
-!.figma/make/site.json
 
 # Environment & runtime SQLite databases
 .env

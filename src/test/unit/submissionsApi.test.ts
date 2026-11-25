@@ -9,7 +9,7 @@ import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { createApiMiddleware, createRequestHandler } from '../../../server/index.js'
 
-describe('P1 Data Sync: GET /api/submissions & GET /api/problems', () => {
+describe('GET /api/submissions & GET /api/problems', () => {
   let tmpDir: string
   let dbPath: string
   let db: ReturnType<typeof initDatabase>

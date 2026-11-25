@@ -102,7 +102,7 @@ CodeCampus/
 │   │   ├── common/                # Atomic UI primitives (Button, Badge, Editor, Modal, Skeleton)
 │   │   ├── judge/                 # Workspace-specific components (ChatAssistant)
 │   │   └── layout/                # Layout structures (Header, Footer, HeroScene)
-│   ├── data/                      # Mock database, problems bank, and configuration
+│   ├── data/                      # Static content: problem bank, learning tracks, community seed data
 │   ├── hooks/                     # Custom React hooks (useTheme, useProgression, useFetch, etc.)
 │   ├── i18n/                      # Internationalization dictionaries (EN/VI) & context
 │   ├── pages/                     # 13 Application views (Home, Problems, Workspace, Learn, etc.)
@@ -193,7 +193,7 @@ Start the Vite development server with Hot Module Replacement (HMR):
 npm run dev
 ```
 
-The frontend application will be accessible at `http://localhost:5173` (or the configured `$PORT`).
+The app (frontend + API) will be accessible at `http://localhost:5173`.
 
 ### 3. Unified Production Server
 

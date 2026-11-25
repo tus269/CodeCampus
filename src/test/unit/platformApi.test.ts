@@ -11,7 +11,7 @@ import { createApiMiddleware, createRequestHandler } from '../../../server/index
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { createJudgeQueue, evaluateSubmission } from '../../../server/judge/evaluator.js'
 
-describe('Platform Production Upgrades (2E)', () => {
+describe('Platform API: auth flow, judge & queue', () => {
   let tmpDir: string
   let dbPath: string
   let server: http.Server

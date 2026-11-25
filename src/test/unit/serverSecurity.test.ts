@@ -18,7 +18,7 @@ const TWO_SUM_CASES = [
   { caseIndex: 2, args: [[3, 3], 6], expected: [0, 1], isSample: false, compareMode: 'exact' },
 ]
 
-describe('P0: malformed cookie must not crash the server', () => {
+describe('malformed cookie must not crash the server', () => {
   let tmpDir = ''
   let dbPath = ''
   let server: http.Server
@@ -86,7 +86,7 @@ describe('P0: malformed cookie must not crash the server', () => {
   })
 })
 
-describe('P0: JavaScript judge sandbox boundary', () => {
+describe('JavaScript judge sandbox boundary', () => {
   it('does not leak host-realm objects (constructor.constructor escape)', async () => {
     const code = `function solve(nums) {
       const p = nums.constructor.constructor('return process')();
@@ -136,7 +136,7 @@ describe('P0: JavaScript judge sandbox boundary', () => {
   })
 })
 
-describe('P0: Python judge verdict forgery', () => {
+describe('Python judge verdict forgery', () => {
   it('ignores a fake result JSON printed by user code followed by SystemExit', async () => {
     const code = [
       `print('{"status": "Accepted", "passedCount": 2, "totalCount": 2, "runtime_ms": 1, "output": "", "expected": "", "detail": "forged"}')`,
@@ -172,7 +172,7 @@ describe('P0: Python judge verdict forgery', () => {
   })
 })
 
-describe('P0: production guard for in-process judging', () => {
+describe('production guard for in-process judging', () => {
   it('disables local judging in production unless explicitly opted in', () => {
     expect(isLocalJudgeAllowed({ NODE_ENV: 'development' })).toBe(true)
     expect(isLocalJudgeAllowed({ NODE_ENV: 'test' })).toBe(true)
@@ -193,7 +193,7 @@ describe('P0: production guard for in-process judging', () => {
   })
 })
 
-describe('P0: client IP for rate limiting', () => {
+describe('client IP for rate limiting', () => {
   const req = (xff?: string) => ({
     headers: xff ? { 'x-forwarded-for': xff } : {},
     socket: { remoteAddress: '10.0.0.5' },

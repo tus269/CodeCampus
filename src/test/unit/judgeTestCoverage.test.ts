@@ -9,7 +9,7 @@ import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 import { evaluateSubmission, getProblemTestCases } from '../../../server/judge/evaluator.js'
 import { problems as frontendProblems } from '../../data/problems'
 
-describe('P0 Data Integrity: Fail-Closed Judge & 65/65 Problem Test Coverage', () => {
+describe('Judge fails closed & every problem has test cases', () => {
   let tmpDir: string
   let dbPath: string
   let db: ReturnType<typeof initDatabase>

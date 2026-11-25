@@ -1,5 +1,6 @@
 // File: src/data/index.ts
-// Re-export toàn bộ mock data cho nền tảng (Problems, Tracks, Contests, Leaderboard, Community, Config)
-export * from './mockData'
-export * from './config'
-
+// Static platform content: problem bank, learning tracks, contests/community seed data, navigation
+export * from './problems'
+export * from './learn'
+export * from './community'
+export * from './navigation'

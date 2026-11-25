@@ -10,7 +10,7 @@ import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 import { createApiMiddleware, createRequestHandler } from '../../../server/index.js'
 import { useAuth } from '../../hooks/useAuth'
 
-describe('P1 Privacy Hardening: No PII in localStorage, Data Export & Account Erasure', () => {
+describe('Privacy: no PII in localStorage, data export & account deletion', () => {
   let tmpDir: string
   let dbPath: string
   let db: ReturnType<typeof initDatabase>

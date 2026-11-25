@@ -9,10 +9,8 @@ const DEFAULT_DEV_ORIGINS = [
   'https://codecampus.edu.vn',
   'http://localhost:3001',
   'http://localhost:5173',
-  'http://localhost:8443',
   'http://127.0.0.1:3001',
   'http://127.0.0.1:5173',
-  'http://127.0.0.1:8443',
 ]
 
 /**
@@ -73,7 +71,7 @@ export function applyCorsHeaders(req, res, allowedOrigins) {
 }
 
 /**
- * Fetch Metadata Resource Isolation (CSRF defense-in-depth, §3.7).
+ * Fetch Metadata Resource Isolation (CSRF defense-in-depth).
  * Rejects cross-site non-navigational requests before authentication/route logic.
  */
 export function checkFetchMetadata(req, res) {
@@ -133,7 +131,7 @@ export function buildContentSecurityPolicy({ scriptHashes = [] } = {}) {
 }
 
 /**
- * Apply Phase 3 core + companion HTTP security headers to every response.
+ * Apply the core and companion HTTP security headers to every response.
  */
 export function applySecurityHeaders(
   req,

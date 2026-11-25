@@ -9,7 +9,7 @@ import {
   setNavigationGuard,
 } from '../../utils/router'
 
-describe('Router Unit Tests (CodeCampus Routing System)', () => {
+describe('Router', () => {
   beforeEach(() => {
     setNavigationGuard(null)
     vi.restoreAllMocks()

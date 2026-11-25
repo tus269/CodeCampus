@@ -70,19 +70,16 @@ Desktop.ini
 *.swo
 *~
 
-# AI Agent Specific Artifacts (Preserved locally, excluded from publication)
+# Personal editor / assistant tooling (local only, never part of the project)
 AGENTS.md
 .agents/
 skills-lock.json
 .claude*
 .cursor*
 .gemini/
+.figma/
 /.plugins/
 /.opencode-skills/
 
 # Local Archive & Redundant Backups (Preserved locally, excluded from publication)
 archive/
-
-# Figma Make Local Visual References & Caches
-/.figma/reference-*.png
-/.figma/design-context/

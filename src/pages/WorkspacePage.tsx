@@ -41,7 +41,7 @@ export function WorkspacePage({ slug }: { slug: string }) {
   const problem = problems.find((p) => p.slug === slug) || problems[1]
   const problemTitle = localize(problem.title, uiLang)
 
-  // Workspace dùng tên bài làm tiêu đề theo yêu cầu
+  // Tiêu đề trang Workspace là tên bài tập
   usePageMeta({
     title: problemTitle,
     description: t('workspace.metaDesc', {

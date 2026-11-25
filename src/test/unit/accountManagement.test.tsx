@@ -12,7 +12,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { getSolvedSlugs, markProblemSolved } from '../../utils/solvedSlugs'
 import { safeSet } from '../../utils/storage'
 
-describe('Authentication & User Account Management (7 Fixes)', () => {
+describe('Authentication & user account management', () => {
   let tmpDir: string
   let dbPath: string
   let server: http.Server

@@ -65,7 +65,7 @@ function installFakeJudge0() {
   return requests
 }
 
-describe('P1: Judge0 grades every test case on the server', () => {
+describe('Judge0 grades every test case on the server', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
@@ -140,7 +140,7 @@ describe('P1: Judge0 grades every test case on the server', () => {
   })
 })
 
-describe('P1: unsupported languages never get a fake verdict', () => {
+describe('unsupported languages never get a fake verdict', () => {
   it('rejects Java with 422', async () => {
     await expect(
       evaluateSubmission({ language: 'Java', code: 'class Solution {}', testCases: TWO_SUM_CASES })
@@ -159,7 +159,7 @@ describe('P1: unsupported languages never get a fake verdict', () => {
   })
 })
 
-describe('P1: local JavaScript judge resource limits', () => {
+describe('local JavaScript judge resource limits', () => {
   it('stops a memory bomb with a memory-limit Runtime Error', async () => {
     const verdict = await evaluateSubmission({
       language: 'JavaScript',
@@ -186,7 +186,7 @@ describe('P1: local JavaScript judge resource limits', () => {
   })
 })
 
-describe('P1: host-side grading of backend envelopes', () => {
+describe('host-side grading of backend envelopes', () => {
   const grade = (envelope: unknown) =>
     gradeEnvelope({ envelope, testCases: TWO_SUM_CASES, judgeMode: 'test', limitMs: 1000 })
 
@@ -208,7 +208,7 @@ describe('P1: host-side grading of backend envelopes', () => {
   })
 })
 
-describe('P1: judge routes do not create problems from client input', () => {
+describe('judge routes do not create problems from client input', () => {
   let tmpDir = ''
   let dbPath = ''
   let server: http.Server
@@ -274,7 +274,7 @@ describe('P1: judge routes do not create problems from client input', () => {
   })
 })
 
-describe('P1: migrations directory is configurable', () => {
+describe('migrations directory is configurable', () => {
   it('reads migrations from MIGRATIONS_DIR', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-mig-'))
     const migDir = path.join(tmp, 'migs')
