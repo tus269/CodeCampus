@@ -205,6 +205,8 @@ export function announceRoute(message: string) {
 export function focusMainOrHeading() {
   if (typeof document === 'undefined') return
   setTimeout(() => {
+    // The environment can be gone by the time the timer fires (e.g. a torn-down test DOM)
+    if (typeof document === 'undefined') return
     const target =
       document.querySelector<HTMLElement>('main h1') ||
       document.querySelector<HTMLElement>('h1') ||
