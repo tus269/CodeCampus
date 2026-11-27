@@ -25,7 +25,7 @@ export const en: Record<string, string> = {
   'header.themeDarkTitle': 'Dark Mode (Navy #141A26)',
   'header.xp': 'XP',
   'header.streak': 'STREAK',
-  'header.progressionDetailTitle': 'Progression: Level {level} · {xp} XP · {days}D Streak',
+  'header.progressionDetailTitle': 'Progression: Level {level} · {xp} XP',
   'header.profileAria': 'Open profile',
   'header.signIn': 'Sign in',
 
@@ -544,6 +544,7 @@ export const en: Record<string, string> = {
   'auth.showPasswordAria': 'Show password',
   'auth.hidePasswordAria': 'Hide password',
   'auth.processing': 'Processing…',
+  'auth.networkError': 'Could not reach the server. Check your connection and try again.',
   'auth.loginBtn': 'Sign in',
   'auth.registerBtn': 'Create account',
   'auth.hasAccount': 'Already have an account?',
@@ -572,8 +573,6 @@ export const en: Record<string, string> = {
   'toast.xpDefaultReason': 'Completed algorithmic challenge.',
   'toast.levelUpTitle': '🎉 LEVEL UP TO {level}!',
   'toast.levelUpMsg': 'Congratulations on reaching Level {level} on your CodeCampus journey!',
-  'toast.streakTitle': '🔥 {days}-DAY STREAK!',
-  'toast.streakMsg': 'Awesome consistency! Keep solving daily challenges to maintain your momentum.',
   'toast.closeAria': 'Close notification',
 
   // Errors & Utilities

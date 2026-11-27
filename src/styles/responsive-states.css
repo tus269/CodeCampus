@@ -721,10 +721,6 @@
   border-left: 4px solid #E5A93C;
   background: linear-gradient(135deg, var(--panel) 0%, rgba(229, 169, 60, 0.15) 100%);
 }
-.toast-item.toast-streak {
-  border-left: 4px solid #E65100;
-  background: linear-gradient(135deg, var(--panel) 0%, rgba(230, 81, 0, 0.15) 100%);
-}
 
 .toast-icon {
   font-size: 1.15rem;

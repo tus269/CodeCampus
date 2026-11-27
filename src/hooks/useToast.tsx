@@ -21,7 +21,7 @@ import { calculateProgression } from './useProgression'
 import { translateInstant } from '../i18n'
 import { getSolvedSlugs } from '../utils/router'
 
-export type ToastType = 'success' | 'error' | 'info' | 'xp' | 'level-up' | 'streak'
+export type ToastType = 'success' | 'error' | 'info' | 'xp' | 'level-up'
 
 export interface ToastItem {
   id: string
@@ -38,7 +38,6 @@ interface ToastContextValue {
   info: (title: string, message?: string) => void
   xp: (amount: number, message?: string) => void
   levelUp: (level: number) => void
-  streak: (days: number) => void
   removeToast: (id: string) => void
 }
 
@@ -196,17 +195,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [showToast]
   )
 
-  const streak = useCallback(
-    (days: number) =>
-      showToast({
-        title: translateInstant('toast.streakTitle', { days }),
-        message: translateInstant('toast.streakMsg'),
-        type: 'streak',
-      }),
-    [showToast]
-  )
-
-  // Nối với sự kiện codecampus:progress để tự động phát hiện Lên cấp / Tăng streak
+  // Nối với sự kiện codecampus:progress để tự động phát hiện Lên cấp
   const previousStateRef = useRef(() => calculateProgression(getSolvedSlugs()))
   useEffect(() => {
     const handleProgressEvent = () => {
@@ -217,16 +206,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       if (currentProgression.level > prev.level) {
         levelUp(currentProgression.level)
       }
-      if (currentProgression.streakDays > prev.streakDays) {
-        streak(currentProgression.streakDays)
-      }
 
       previousStateRef.current = () => currentProgression
     }
 
     window.addEventListener('codecampus:progress', handleProgressEvent)
     return () => window.removeEventListener('codecampus:progress', handleProgressEvent)
-  }, [levelUp, streak])
+  }, [levelUp])
 
   const contextValue = {
     showToast,
@@ -235,7 +221,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     info,
     xp,
     levelUp,
-    streak,
     removeToast,
   }
 
@@ -249,8 +234,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         return '✨'
       case 'level-up':
         return '🏆'
-      case 'streak':
-        return '🔥'
       default:
         return 'ℹ'
     }
@@ -302,7 +285,6 @@ export function useToast(): ToastContextValue {
       info: () => {},
       xp: () => {},
       levelUp: () => {},
-      streak: () => {},
       removeToast: () => {},
     }
   }

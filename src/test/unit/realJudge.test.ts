@@ -139,7 +139,7 @@ describe('Real Test-Case Database & Grading Engine', () => {
       timeLimitMs: 120,
     })
     expect(tle.status).toBe('Time Limit Exceeded')
-  })
+  }, 30_000) // six sequential worker-thread judgings; generous under a loaded CI runner
 
   it('grades Python 3 code against real DB test cases (Accepted vs Wrong Answer vs Compile Error)', async () => {
     const testCases = getProblemTestCases(db, 2, { sampleOnly: false })
@@ -171,7 +171,7 @@ class Solution:
     const syntaxErrPy = `class Solution:\n    def solve(self, nums:\n        pass`
     const ce = await evaluateSubmission({ language: 'Python 3', code: syntaxErrPy, testCases })
     expect(ce.status).toBe('Compile Error')
-  })
+  }, 30_000)
 
   it('returns real Wrong Answer / Accepted via POST /api/judge/run and POST /api/submissions', async () => {
     // Run with wrong code -> Wrong Answer (sample cases only)

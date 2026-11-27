@@ -128,7 +128,7 @@ export function createChatMiddleware(
 
   return async (req, res, next) => {
     const urlObj = new URL(req.url || '/', 'http://localhost')
-    if (!urlObj.pathname.startsWith('/api/chat')) {
+    if (urlObj.pathname !== '/api/chat') {
       return next ? next() : undefined
     }
 

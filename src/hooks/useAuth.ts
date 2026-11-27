@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { translateInstant } from '../i18n'
 import { syncSolvedSlugsForUser } from '../utils/solvedSlugs'
 import { safeRemove, safeSet } from '../utils/storage'
 
@@ -15,15 +16,6 @@ export interface AuthUser {
   level?: number
 }
 
-export const DEFAULT_DEMO_USER: AuthUser = {
-  id: 'demo_user_alex',
-  username: 'alex',
-  displayName: 'Alex Chen',
-  email: 'alex@codecampus.edu',
-  isDemo: true,
-  avatarInitials: 'AC',
-}
-
 const LEGACY_AUTH_STORAGE_KEY = 'auth_user'
 const AUTH_SCOPE_KEY = 'auth_scope'
 
@@ -34,7 +26,6 @@ export interface AuthActionResult {
   ok: boolean
   user?: AuthUser
   error?: string
-  fallbackDemo?: boolean
 }
 
 function readActiveUser(): AuthUser | null {
@@ -98,14 +89,11 @@ export function useAuth() {
           window.dispatchEvent(new Event('codecampus:auth'))
           setUser(serverUser)
         } else {
-          // Server xác nhận chưa đăng nhập -> xóa trạng thái user thật (giữ nguyên nếu đang dùng chế độ demo offline)
-          const current = readActiveUser()
-          if (!current || !current.isDemo) {
-            memoryAuthUser = null
-            safeRemove(AUTH_SCOPE_KEY)
-            window.dispatchEvent(new Event('codecampus:progress'))
-            setUser(null)
-          }
+          // Server xác nhận chưa đăng nhập -> xóa trạng thái người dùng
+          memoryAuthUser = null
+          safeRemove(AUTH_SCOPE_KEY)
+          window.dispatchEvent(new Event('codecampus:progress'))
+          setUser(null)
         }
       })
       .catch(() => {
@@ -115,22 +103,6 @@ export function useAuth() {
       active = false
     }
   }, [])
-
-  const loginAsDemo = useCallback(
-    (email?: string, username?: string) => {
-      const demoUser: AuthUser = {
-        id: `demo_${Date.now()}`,
-        username: username || 'alex',
-        displayName: username ? username.toUpperCase() : 'Alex Chen',
-        email: email || 'alex@codecampus.edu',
-        isDemo: true,
-        avatarInitials: username ? username.slice(0, 2).toUpperCase() : 'AC',
-      }
-      persistUser(demoUser)
-      return demoUser
-    },
-    [persistUser]
-  )
 
   const login = useCallback(
     async (identifier: string, password: string): Promise<AuthActionResult> => {
@@ -148,11 +120,11 @@ export function useAuth() {
         persistUser(data.user)
         return { ok: true, user: data.user }
       } catch {
-        const demo = loginAsDemo(identifier)
-        return { ok: true, user: demo, fallbackDemo: true }
+        // Never pretend the sign-in worked when the server could not be reached
+        return { ok: false, error: translateInstant('auth.networkError') }
       }
     },
-    [loginAsDemo, persistUser]
+    [persistUser]
   )
 
   const register = useCallback(
@@ -171,11 +143,10 @@ export function useAuth() {
         persistUser(data.user)
         return { ok: true, user: data.user }
       } catch {
-        const demo = loginAsDemo(email, username)
-        return { ok: true, user: demo, fallbackDemo: true }
+        return { ok: false, error: translateInstant('auth.networkError') }
       }
     },
-    [loginAsDemo, persistUser]
+    [persistUser]
   )
 
   const updateProfile = useCallback(
@@ -289,7 +260,6 @@ export function useAuth() {
     changePassword,
     exportAccountData,
     deleteAccount,
-    loginAsDemo,
     logout,
     logoutAll,
   }

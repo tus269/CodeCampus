@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { problems } from '../data/problems'
 import { getSolvedSlugs } from '../utils/solvedSlugs'
 
 export interface ProgressionState {
@@ -14,22 +15,34 @@ export interface ProgressionState {
   solvedCount: number
   totalXp: number
   level: number
-  streakDays: number
+  /** XP earned inside the current level and the XP span of one level (for progress bars) */
+  xpIntoLevel: number
+  xpPerLevel: number
   formattedXp: string
 }
 
+/** Must match the server (server/routes/auth.routes.js formatPublicUser). */
+export const XP_PER_LEVEL = 150
+const DEFAULT_PROBLEM_XP = 40
+const PROBLEM_XP = new Map(problems.map((p) => [p.slug, p.xp]))
+
+/**
+ * Progression derived from the set of solved problems, using the same rules as the server:
+ * XP = sum of each distinct solved problem's XP, level = 1 + floor(XP / 150).
+ */
 export function calculateProgression(slugs: string[]): ProgressionState {
-  const solvedCount = slugs.length
-  const totalXp = 1200 + solvedCount * 40
-  const level = Math.max(8, Math.floor(totalXp / 150))
+  const unique = Array.from(new Set(slugs))
+  const totalXp = unique.reduce((sum, slug) => sum + (PROBLEM_XP.get(slug) || DEFAULT_PROBLEM_XP), 0)
+  const level = 1 + Math.floor(totalXp / XP_PER_LEVEL)
   const formattedXp = totalXp >= 1000 ? `${(totalXp / 1000).toFixed(1)}k` : String(totalXp)
 
   return {
-    solvedSlugs: slugs,
-    solvedCount,
+    solvedSlugs: unique,
+    solvedCount: unique.length,
     totalXp,
     level,
-    streakDays: 7,
+    xpIntoLevel: totalXp % XP_PER_LEVEL,
+    xpPerLevel: XP_PER_LEVEL,
     formattedXp,
   }
 }
@@ -71,7 +84,7 @@ export function ProgressionProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * Hook truy xuất toàn bộ trạng thái tiến trình người chơi (XP, Level, Streak, Solved Count).
+ * Hook truy xuất toàn bộ trạng thái tiến trình người chơi (XP, Level, Solved Count).
  * Chỉ render lại khi các giá trị tiến trình này thực sự thay đổi.
  */
 export function useProgression(): ProgressionState {

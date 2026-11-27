@@ -4,6 +4,7 @@ import { Footer } from '../components/layout/Footer'
 import { Header } from '../components/layout/Header'
 import { problems } from '../data'
 import { useAuth, usePageMeta } from '../hooks'
+import { calculateProgression } from '../hooks/useProgression'
 import { localize, useT } from '../i18n'
 import { getSolvedSlugs, go } from '../utils/router'
 
@@ -156,8 +157,7 @@ export function ProfilePage() {
   }
 
   const effectiveSolved = Array.from(new Set([...(user.solvedSlugs || []), ...solvedSlugs]))
-  const totalXp = user.xp ?? effectiveSolved.length * 40
-  const level = user.level ?? Math.max(1, 1 + Math.floor(totalXp / 150))
+  const { totalXp, level } = calculateProgression(effectiveSolved)
 
   const easyTotal = problems.filter((p) => p.difficulty === 'Easy').length
   const medTotal = problems.filter((p) => p.difficulty === 'Medium').length

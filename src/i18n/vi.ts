@@ -25,7 +25,7 @@ export const vi: Record<string, string> = {
   'header.themeDarkTitle': 'Chế độ Tối (Navy #141A26)',
   'header.xp': 'XP',
   'header.streak': 'CHUỖI',
-  'header.progressionDetailTitle': 'Tiến trình: Cấp {level} · {xp} XP · Chuỗi {days} ngày',
+  'header.progressionDetailTitle': 'Tiến trình: Cấp {level} · {xp} XP',
   'header.profileAria': 'Mở hồ sơ cá nhân',
   'header.signIn': 'Đăng nhập',
 
@@ -544,6 +544,7 @@ export const vi: Record<string, string> = {
   'auth.showPasswordAria': 'Hiện mật khẩu',
   'auth.hidePasswordAria': 'Ẩn mật khẩu',
   'auth.processing': 'Đang xử lý…',
+  'auth.networkError': 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.',
   'auth.loginBtn': 'Đăng nhập',
   'auth.registerBtn': 'Tạo tài khoản',
   'auth.hasAccount': 'Bạn đã có tài khoản?',
@@ -572,8 +573,6 @@ export const vi: Record<string, string> = {
   'toast.xpDefaultReason': 'Bạn đã hoàn thành thử thách thuật toán.',
   'toast.levelUpTitle': '🎉 LÊN CẤP {level}!',
   'toast.levelUpMsg': 'Chúc mừng bạn đã đạt Cấp độ {level} trên hành trình CodeCampus!',
-  'toast.streakTitle': '🔥 CHUỖI {days} NGÀY LIÊN TIẾP!',
-  'toast.streakMsg': 'Phong độ tuyệt vời! Hãy tiếp tục duy trì thói quen giải bài mỗi ngày nhé.',
   'toast.closeAria': 'Đóng thông báo',
 
   // Errors & Utilities

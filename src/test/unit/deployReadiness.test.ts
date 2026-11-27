@@ -1,0 +1,71 @@
+// @vitest-environment node
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+// @ts-expect-error - server JS module does not ship .d.ts declarations
+import { createApiMiddleware, createRequestHandler } from '../../../server/index.js'
+// @ts-expect-error - server JS module does not ship .d.ts declarations
+import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
+
+describe('Production routing: SPA pages vs unknown API endpoints', () => {
+  let tmpDir = ''
+  let dbPath = ''
+  let server: http.Server
+  let baseUrl = ''
+
+  beforeAll(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-deploy-'))
+    const distDir = path.join(tmpDir, 'dist')
+    fs.mkdirSync(distDir)
+    fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><html><body><div id="root"></div></body></html>')
+    dbPath = path.join(tmpDir, 'test.sqlite')
+    const db = initDatabase(dbPath)
+    server = http.createServer(
+      createRequestHandler({ apiMiddleware: createApiMiddleware(db), distDir, db, allowedOrigins: [] })
+    )
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+    baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  })
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    closeDatabase(dbPath)
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('serves index.html for client-side routes', async () => {
+    for (const route of ['/', '/problems', '/problems/two-sum', '/some/unknown/page']) {
+      const res = await fetch(`${baseUrl}${route}`)
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toContain('text/html')
+    }
+  })
+
+  it('answers unknown /api endpoints with a JSON 404 instead of the SPA shell', async () => {
+    for (const route of ['/api', '/api/nope', '/api/auth/does-not-exist', '/api/problems/extra/path']) {
+      const res = await fetch(`${baseUrl}${route}`)
+      expect(res.status).toBe(404)
+      expect(res.headers.get('content-type')).toContain('application/json')
+      expect(await res.json()).toEqual({ error: 'Endpoint not found' })
+    }
+  })
+})
+
+describe('Seed data does not leak into a real deployment', () => {
+  it('a fresh database has no placeholder users', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-seed-'))
+    const file = path.join(tmp, 'fresh.sqlite')
+    try {
+      const db = initDatabase(file)
+      expect(db.prepare('SELECT COUNT(*) AS c FROM users').get().c).toBe(0)
+      expect(db.prepare("SELECT COUNT(*) AS c FROM users WHERE username = 'alex_chen'").get().c).toBe(0)
+      // The problem bank itself is still seeded
+      expect(db.prepare('SELECT COUNT(*) AS c FROM problems').get().c).toBe(65)
+      closeDatabase(file)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+})

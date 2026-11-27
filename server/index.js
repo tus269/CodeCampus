@@ -146,6 +146,11 @@ export function createRequestHandler({
     }
 
     apiMiddleware(req, res, () => {
+      // Unknown API endpoints get a JSON 404, never the SPA's index.html
+      if (cleanUrl === '/api' || cleanUrl.startsWith('/api/')) {
+        return sendJson(req, res, 404, { error: 'Endpoint not found' })
+      }
+
       // Production Static SPA Serving (nếu đã chạy `npm run build` tạo ra thư mục dist/)
       if (fs.existsSync(distDir)) {
         const resolved = resolveSafeStaticPath(distDir, cleanUrl)

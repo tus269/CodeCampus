@@ -10,6 +10,11 @@ const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/
 const PASSWORD_REGEX = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 const MAX_AUTH_BODY_BYTES = 8 * 1024
+const AUTH_ROUTES = new Set(
+  ['me', 'logout', 'logout-all', 'profile', 'change-password', 'export', 'account', 'register', 'login'].map(
+    (name) => `/api/auth/${name}`
+  )
+)
 
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex')
@@ -461,6 +466,10 @@ export function createAuthMiddleware(
       }
     }
 
-    return sendJson(req, res, 405, { error: 'Method Not Allowed' })
+    // Known endpoint with the wrong method -> 405; anything else under /api/auth -> 404
+    if (AUTH_ROUTES.has(urlObj.pathname)) {
+      return sendJson(req, res, 405, { error: 'Method Not Allowed' })
+    }
+    return sendJson(req, res, 404, { error: 'Endpoint not found' })
   }
 }

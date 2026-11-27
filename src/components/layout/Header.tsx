@@ -56,7 +56,7 @@ const HeaderNav = memo(function HeaderNav({ currentPath, open, onNavigate }: Hea
  * Hiển thị gọn 1 pill tiến trình + avatar khi đã đăng nhập; khi là khách chỉ hiện nút Đăng nhập.
  */
 const UserHud = memo(function UserHud() {
-  const { level, totalXp, streakDays } = useProgression()
+  const { level, totalXp } = useProgression()
   const { user } = useAuth()
   const { t } = useT()
 
@@ -68,8 +68,10 @@ const UserHud = memo(function UserHud() {
     )
   }
 
-  const displayLevel = user.level ?? level
-  const displayXp = user.xp ?? totalXp
+  // Solved problems are synced from the server on sign-in and updated live after each Accepted,
+  // so this stays equal to the server's XP/level without waiting for a reload.
+  const displayLevel = level
+  const displayXp = totalXp
   const compactXp =
     displayXp >= 1000 ? `${(displayXp / 1000).toFixed(1)}k` : displayXp.toLocaleString()
 
@@ -79,7 +81,6 @@ const UserHud = memo(function UserHud() {
       title={t('header.progressionDetailTitle', {
         level: displayLevel,
         xp: displayXp.toLocaleString(),
-        days: streakDays,
       })}
     >
       <span className="accent-badge-compact">

@@ -1,46 +1,40 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { calculateProgression } from '../../hooks/useProgression'
+import { problems } from '../../data/problems'
+import { XP_PER_LEVEL, calculateProgression } from '../../hooks/useProgression'
 
-describe('Progression & XP/Level Calculation', () => {
-  it('tính đúng XP cơ sở và cấp độ tối thiểu khi chưa giải bài nào', () => {
-    const progression = calculateProgression([])
-    expect(progression.solvedCount).toBe(0)
-    expect(progression.totalXp).toBe(1200)
-    // 1200 / 150 = 8 (Level 8)
-    expect(progression.level).toBe(8)
-    expect(progression.formattedXp).toBe('1.2k')
-    expect(progression.streakDays).toBe(7)
+const xpOf = (slug: string) => problems.find((p) => p.slug === slug)!.xp
+
+describe('Progression & XP/Level calculation (same rules as the server)', () => {
+  it('starts a new player at level 1 with 0 XP', () => {
+    const p = calculateProgression([])
+    expect(p.totalXp).toBe(0)
+    expect(p.level).toBe(1)
+    expect(p.solvedCount).toBe(0)
+    expect(p.formattedXp).toBe('0')
+    expect(p.xpIntoLevel).toBe(0)
+    expect(p.xpPerLevel).toBe(XP_PER_LEVEL)
   })
 
-  it('tăng XP và cấp độ chính xác khi giải thêm các bài tập', () => {
-    const slugs = ['two-sum', 'valid-parentheses', 'binary-search', 'reverse-linked-list', 'merge-sorted-arrays']
-    const progression = calculateProgression(slugs)
-
-    expect(progression.solvedCount).toBe(5)
-    // 1200 + 5 * 40 = 1400 XP
-    expect(progression.totalXp).toBe(1400)
-    // Math.floor(1400 / 150) = 9 (Level 9)
-    expect(progression.level).toBe(9)
-    expect(progression.formattedXp).toBe('1.4k')
+  it('sums each solved problem’s own XP and derives level = 1 + floor(XP / 150)', () => {
+    const slugs = ['hello-world', 'two-sum', 'maximum-subarray']
+    const expectedXp = slugs.reduce((s, slug) => s + xpOf(slug), 0)
+    const p = calculateProgression(slugs)
+    expect(p.totalXp).toBe(expectedXp)
+    expect(p.level).toBe(1 + Math.floor(expectedXp / 150))
+    expect(p.xpIntoLevel).toBe(expectedXp % 150)
   })
 
-  it('đạt level cao khi giải số lượng bài lớn', () => {
-    const slugs = Array.from({ length: 30 }, (_, i) => `problem-${i}`)
-    const progression = calculateProgression(slugs)
-
-    expect(progression.solvedCount).toBe(30)
-    // 1200 + 30 * 40 = 2400 XP
-    expect(progression.totalXp).toBe(2400)
-    // 2400 / 150 = 16 (Level 16 Paladin)
-    expect(progression.level).toBe(16)
-    expect(progression.formattedXp).toBe('2.4k')
+  it('counts a problem solved several times only once', () => {
+    const once = calculateProgression(['two-sum'])
+    const twice = calculateProgression(['two-sum', 'two-sum'])
+    expect(twice.totalXp).toBe(once.totalXp)
+    expect(twice.solvedCount).toBe(1)
   })
 
-  it('định dạng số XP dưới 1000 không có hậu tố k', () => {
-    // Trường hợp custom logic nếu totalXp < 1000
-    const slugs: string[] = []
-    const progression = calculateProgression(slugs)
-    expect(progression.totalXp).toBeGreaterThanOrEqual(1000)
+  it('formats large XP compactly', () => {
+    const all = calculateProgression(problems.map((p) => p.slug))
+    expect(all.totalXp).toBe(problems.reduce((s, p) => s + p.xp, 0))
+    expect(all.formattedXp).toMatch(/^\d+\.\dk$/)
   })
 })

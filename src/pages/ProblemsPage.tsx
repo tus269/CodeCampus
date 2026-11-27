@@ -14,6 +14,7 @@ import { Footer } from '../components/layout/Footer'
 import { Header } from '../components/layout/Header'
 import { problems } from '../data'
 import { useFetch, usePageMeta } from '../hooks'
+import { calculateProgression } from '../hooks/useProgression'
 import { localize, localizeTopic, useT } from '../i18n'
 import { Problem } from '../types'
 import { filterProblems } from '../utils/filterProblems'
@@ -216,9 +217,8 @@ export function ProblemsPage() {
     return filtered.slice(start, start + PAGE_SIZE)
   }, [filtered, page])
 
-  const totalXp = 1200 + solvedSlugs.length * 40
-  const level = Math.min(99, 7 + Math.floor(totalXp / 250))
-  const pctInLevel = Math.min(100, Math.round(((totalXp % 250) / 250) * 100))
+  const { totalXp, level, xpIntoLevel, xpPerLevel } = calculateProgression(solvedSlugs)
+  const pctInLevel = Math.min(100, Math.round((xpIntoLevel / xpPerLevel) * 100))
 
   const getStatusLabel = (s: 'All' | 'Solved' | 'Unsolved') => {
     if (s === 'All') return t('problems.statusAll')
