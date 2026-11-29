@@ -171,7 +171,8 @@ describe('Leaderboard, community, contests & learning progress', () => {
     const vote1 = await reqJson('POST', `/api/community/posts/${postId}/vote`, {}, { Cookie: cookie })
     expect(vote1.status).toBe(200)
     expect(vote1.json.upvoted).toBe(true)
-    expect(vote1.json.upvotes).toBe(2)
+    // A new post has 0 votes; the author's own upvote is the first real vote
+    expect(vote1.json.upvotes).toBe(1)
 
     // Add comment
     const commentRes = await reqJson(
@@ -193,7 +194,7 @@ describe('Leaderboard, community, contests & learning progress', () => {
     }>
     const saved = posts.find((p) => p.id === postId)
     expect(saved?.title).toBe('O(n) Kadane explanation')
-    expect(saved?.upvotes).toBe(2)
+    expect(saved?.upvotes).toBe(1)
     expect(saved?.comments.some((c) => c.text === 'Great concise breakdown!')).toBe(true)
   })
 

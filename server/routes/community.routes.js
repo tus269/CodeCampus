@@ -14,6 +14,18 @@ const ALLOWED_CATEGORIES = new Set([
   'Study Notes',
 ])
 
+/**
+ * Recomputes a post's denormalised `upvotes` column from the votes table and returns the count.
+ */
+export function syncPostUpvotes(db, postId) {
+  db.prepare(
+    'UPDATE community_posts SET upvotes = (SELECT COUNT(*) FROM community_post_votes WHERE post_id = ?) WHERE id = ?'
+  ).run(postId, postId)
+  return Number(
+    db.prepare('SELECT COUNT(*) AS c FROM community_post_votes WHERE post_id = ?').get(postId).c
+  )
+}
+
 function computeAvatarInitials(displayName, username) {
   const source = String(displayName || username || 'CC').trim()
   const words = source.split(/\s+/).filter(Boolean)
@@ -25,19 +37,36 @@ function computeAvatarInitials(displayName, username) {
 
 export function createCommunityMiddleware(
   db,
-  { rateLimitWindowMs = 60_000, rateLimitMax = 40 } = {}
+  { rateLimitWindowMs = 60_000, rateLimitMax = 40, writeRateLimitMax = 30 } = {}
 ) {
   const checkRateLimit = createRateLimiter({
     windowMs: rateLimitWindowMs,
     maxRequests: rateLimitMax,
   })
+  // Per-account limit for small writes (comments, votes, progress toggles): keyed by user, not IP,
+  // so people behind one proxy/NAT do not throttle each other.
+  const checkWriteLimit = createRateLimiter({
+    windowMs: rateLimitWindowMs,
+    maxRequests: writeRateLimitMax,
+  })
+
+  /** Returns a 429 response when the user exceeded the write limit, otherwise null. */
+  function rejectIfWriteLimited(req, res, action, userId) {
+    const limit = checkWriteLimit(`${action}:${userId}`)
+    res.setHeader('X-RateLimit-Remaining', String(limit.remaining))
+    if (limit.allowed) return null
+    res.setHeader('Retry-After', String(limit.retryAfterSeconds))
+    return sendJson(req, res, 429, { error: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít giây.' })
+  }
 
   function formatPosts(currentUserId) {
     const postRows = db
       .prepare(
-        `SELECT id, user_id, author_name, author_avatar, author_level, category, title, excerpt, code_snippet, tags_json, upvotes, create_time
-         FROM community_posts
-         ORDER BY id DESC
+        `SELECT p.id, p.user_id, p.author_name, p.author_avatar, p.author_level, p.category, p.title, p.excerpt,
+                p.code_snippet, p.tags_json, p.create_time,
+                (SELECT COUNT(*) FROM community_post_votes v WHERE v.post_id = p.id) AS vote_count
+         FROM community_posts p
+         ORDER BY p.id DESC
          LIMIT 100`
       )
       .all()
@@ -88,7 +117,8 @@ export function createCommunityMiddleware(
         excerpt: p.excerpt,
         codeSnippet: p.code_snippet || undefined,
         tags,
-        upvotes: Number(p.upvotes || 0),
+        // Always derived from the votes table, so it can never drift from who actually voted
+        upvotes: Number(p.vote_count || 0),
         timeAgo: p.create_time || 'Just now',
         comments: commentsByPost.get(Number(p.id)) || [],
       }
@@ -210,7 +240,7 @@ export function createCommunityMiddleware(
         const insert = db
           .prepare(
             `INSERT INTO community_posts (user_id, author_name, author_avatar, author_level, category, title, excerpt, code_snippet, tags_json, upvotes)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
           )
           .run(
             Number(user.id),
@@ -240,6 +270,8 @@ export function createCommunityMiddleware(
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để bình chọn.' })
       }
+      const limited = rejectIfWriteLimited(req, res, 'vote', session.userId)
+      if (limited) return limited
       const postId = Number(voteMatch[1])
       const userId = Number(session.userId)
       const post = db.prepare('SELECT id, upvotes FROM community_posts WHERE id = ?').get(postId)
@@ -252,24 +284,20 @@ export function createCommunityMiddleware(
         .get(postId, userId)
 
       let upvoted = false
-      let upvotes = Number(post.upvotes || 0)
       if (existing) {
         db.prepare('DELETE FROM community_post_votes WHERE post_id = ? AND user_id = ?').run(
           postId,
           userId
         )
-        upvotes = Math.max(0, upvotes - 1)
-        upvoted = false
       } else {
         db.prepare('INSERT INTO community_post_votes (post_id, user_id) VALUES (?, ?)').run(
           postId,
           userId
         )
-        upvotes += 1
         upvoted = true
       }
 
-      db.prepare('UPDATE community_posts SET upvotes = ? WHERE id = ?').run(upvotes, postId)
+      const upvotes = syncPostUpvotes(db, postId)
       return sendJson(req, res, 200, { postId, upvoted, upvotes })
     }
 
@@ -280,6 +308,8 @@ export function createCommunityMiddleware(
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để bình luận.' })
       }
+      const limited = rejectIfWriteLimited(req, res, 'comment', session.userId)
+      if (limited) return limited
       const postId = Number(commentMatch[1])
       const post = db.prepare('SELECT id FROM community_posts WHERE id = ?').get(postId)
       if (!post) {
@@ -335,6 +365,8 @@ export function createCommunityMiddleware(
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để đăng ký kỳ thi.' })
       }
+      const limited = rejectIfWriteLimited(req, res, 'contest', session.userId)
+      if (limited) return limited
       try {
         const body = await readJsonBody(req, 4096)
         const contestId = String(body.contestId || '').trim()
@@ -370,6 +402,8 @@ export function createCommunityMiddleware(
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để lưu tiến độ bài học.' })
       }
+      const limited = rejectIfWriteLimited(req, res, 'lesson', session.userId)
+      if (limited) return limited
       try {
         const body = await readJsonBody(req, 4096)
         const lessonId = String(body.lessonId || '').trim()

@@ -4,6 +4,7 @@
 // profile update, password rotation (revoking other sessions), logout-all, and Clear-Site-Data.
 import crypto from 'node:crypto'
 import { createRateLimiter, getClientIp, readJsonBody, sendJson } from '../utils/http.js'
+import { syncPostUpvotes } from './community.routes.js'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/
@@ -373,7 +374,13 @@ export function createAuthMiddleware(
         try {
           safeRun('DELETE FROM chat_messages WHERE user_id = ?', userId)
           safeRun('DELETE FROM submissions WHERE user_id = ?', userId)
+          // Keep other people's posts' vote counts right once this user's votes disappear
+          const votedPostIds = db
+            .prepare('SELECT post_id FROM community_post_votes WHERE user_id = ?')
+            .all(userId)
+            .map((r) => Number(r.post_id))
           safeRun('DELETE FROM community_post_votes WHERE user_id = ?', userId)
+          for (const postId of votedPostIds) syncPostUpvotes(db, postId)
           safeRun('DELETE FROM community_comments WHERE user_id = ?', userId)
           safeRun('DELETE FROM community_posts WHERE user_id = ?', userId)
           safeRun('DELETE FROM contest_registrations WHERE user_id = ?', userId)

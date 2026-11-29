@@ -68,9 +68,22 @@ export const problems: Problem[] = [
   { id: 65, slug: 'largest-rectangle-in-histogram', title: { vi: 'Hình chữ nhật lớn nhất trong biểu đồ cột', en: 'Largest Rectangle in Histogram' }, difficulty: 'Hard', tags: ['Stack', 'Monotonic Stack'], acceptance: 45, xp: 195 }
 ]
 
-export const starter: Record<string, string> = {
+/**
+ * Languages the judge can grade (it calls a `solve(...)` function). C++17/Java need a typed
+ * per-problem harness that does not exist yet, so they are not offered in the editor.
+ */
+export const SUPPORTED_LANGUAGES = ['Python 3', 'JavaScript'] as const
+export type CodeLanguage = (typeof SUPPORTED_LANGUAGES)[number]
+
+/** Returns a supported language, falling back to Python 3 for unknown/legacy saved values. */
+export function toSupportedLanguage(value: unknown): CodeLanguage {
+  return (SUPPORTED_LANGUAGES as readonly string[]).includes(String(value))
+    ? (value as CodeLanguage)
+    : 'Python 3'
+}
+
+export const starter: Record<CodeLanguage, string> = {
   'Python 3': `class Solution:\n    def solve(self, nums, target=None):\n        # Write your solution here\n        pass`,
-  'C++17': `class Solution {\npublic:\n    vector<int> solve(vector<int>& nums, int target) {\n        // Write your solution here\n    }\n};`,
   'JavaScript': `function solve(nums, target) {\n  // Write your solution here\n}`,
 }
 

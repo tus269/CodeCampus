@@ -848,3 +848,7 @@
   font-size: 0.88rem;
   font-style: italic;
 }
+
+.verdict-report.judge-system-error {
+  border-left: 3px solid var(--text-muted);
+}

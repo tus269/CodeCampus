@@ -71,7 +71,8 @@ CodeCampus/
 │       ├── 003_problem_test_cases.sql          # Structured sample + hidden test cases
 │       ├── 004_complete_problems_and_test_cases.sql  # Full 65-problem bank with test cases
 │       ├── 005_community_progress_and_indexes.sql    # Community posts/votes/comments, progress
-│       └── 006_remove_seed_user.sql            # Drops the placeholder seed account
+│       ├── 006_remove_seed_user.sql            # Drops the placeholder seed account
+│       └── 007_resync_post_upvotes.sql         # Recomputes post vote counts from the votes table
 ├── docker/
 │   └── entrypoint.sh              # Fixes DB volume ownership, then drops to the `node` user
 ├── public/

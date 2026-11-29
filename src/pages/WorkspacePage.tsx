@@ -10,7 +10,14 @@ import {
   VerdictBadge,
 } from '../components/common'
 import { ChatAssistant } from '../components/judge/ChatAssistant'
-import { problemDetails, problems, starter } from '../data'
+import {
+  type CodeLanguage,
+  SUPPORTED_LANGUAGES,
+  problemDetails,
+  problems,
+  starter,
+  toSupportedLanguage,
+} from '../data'
 import {
   useHotkeys,
   usePageMeta,
@@ -75,8 +82,9 @@ export function WorkspacePage({ slug }: { slug: string }) {
   const { resolvedTheme, toggleTheme } = useTheme()
   const [mobileTab, setMobileTab] = useState<'statement' | 'code' | 'result'>('statement')
 
-  const [language, setLanguage] = useState(
-    () => safeGet<string>('default_lang', 'Python 3')
+  // Legacy saved values (e.g. 'C++17') fall back to a language the judge can grade
+  const [language, setLanguage] = useState<CodeLanguage>(() =>
+    toSupportedLanguage(safeGet<string>('default_lang', 'Python 3'))
   )
   const [fontSize] = useState(() => safeGet<number>('font_size', 14))
   const [leftTab, setLeftTab] = useState<'desc' | 'sub' | 'sol'>('desc')
@@ -87,6 +95,9 @@ export function WorkspacePage({ slug }: { slug: string }) {
   const [tab, setTab] = useState<'case' | 'result' | 'ai'>('case')
   const [customInput, setCustomInput] = useState(defaultCaseInput)
   const [running, setRunning] = useState(false)
+  // A request that never produced a verdict (judge offline, rate limit, unsupported language,
+  // network). Shown on its own so it is never mistaken for a Runtime Error in the user's code.
+  const [systemError, setSystemError] = useState<string | null>(null)
   const [lastVerdict, setLastVerdict] = useState<{
     verdict: SubmissionVerdict
     isSubmit: boolean
@@ -267,6 +278,7 @@ export function WorkspacePage({ slug }: { slug: string }) {
     setMobileTab('result')
 
     const endpoint = submit ? '/api/submissions' : '/api/judge/run'
+    setSystemError(null)
 
     setLastVerdict({
       verdict: submit ? 'Pending' : 'Judging',
@@ -289,16 +301,9 @@ export function WorkspacePage({ slug }: { slug: string }) {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         const errMsg = data?.error || t('workspace.judgeConnErrorMsg')
-        setLastVerdict({
-          verdict: 'Runtime Error',
-          isSubmit: submit,
-          runtime: 'N/A',
-          memory: 'N/A',
-          passed: '0 / 0',
-          output: errMsg,
-          detailMsg: errMsg,
-        })
-        toast.error(t('workspace.judgeConnErrorTitle'), errMsg)
+        setLastVerdict(null)
+        setSystemError(errMsg)
+        toast.error(t('workspace.systemErrorTitle'), errMsg)
         setRunning(false)
         return
       }
@@ -363,15 +368,8 @@ export function WorkspacePage({ slug }: { slug: string }) {
       }
     } catch {
       setRunning(false)
-      setLastVerdict({
-        verdict: 'Runtime Error',
-        isSubmit: submit,
-        runtime: 'N/A',
-        memory: 'N/A',
-        passed: '0 / 0',
-        output: t('workspace.judgeConnErrorMsg'),
-        detailMsg: t('workspace.judgeConnErrorMsg'),
-      })
+      setLastVerdict(null)
+      setSystemError(t('workspace.judgeConnErrorMsg'))
       toast.error(t('workspace.judgeConnErrorTitle'), t('workspace.judgeConnErrorMsg'))
     }
   }
@@ -714,8 +712,11 @@ export function WorkspacePage({ slug }: { slug: string }) {
               <div className="editor-controls">
                 <label className="inline-select-label">
                   <span>{t('workspace.languageLabel')}</span>
-                  <select value={language} onChange={(e) => setLanguage(e.target.value)}>
-                    {Object.keys(starter).map((l) => (
+                  <select
+                    value={language}
+                    onChange={(e) => setLanguage(toSupportedLanguage(e.target.value))}
+                  >
+                    {SUPPORTED_LANGUAGES.map((l) => (
                       <option key={l} value={l}>
                         {l}
                       </option>
@@ -851,7 +852,15 @@ export function WorkspacePage({ slug }: { slug: string }) {
                 tabIndex={0}
               >
                 <div role="status" aria-live="polite">
-                  {lastVerdict ? (
+                  {systemError ? (
+                    <div className="verdict-report judge-system-error" role="alert">
+                      <div className="verdict-report-head">
+                        <strong>{t('workspace.systemErrorTitle')}</strong>
+                      </div>
+                      <p className="verdict-summary-text">{systemError}</p>
+                      <p className="muted-empty">{t('workspace.systemErrorNote')}</p>
+                    </div>
+                  ) : lastVerdict ? (
                     <div className="verdict-report">
                       <div className="verdict-report-head">
                         <VerdictBadge verdict={lastVerdict.verdict} />

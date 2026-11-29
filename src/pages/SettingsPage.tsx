@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button } from '../components/common'
 import { Footer } from '../components/layout/Footer'
 import { Header } from '../components/layout/Header'
+import { type CodeLanguage, SUPPORTED_LANGUAGES, toSupportedLanguage } from '../data'
 import { ThemeMode, usePageMeta, useTheme } from '../hooks'
 import { Language, useT } from '../i18n'
 import {
@@ -24,9 +25,9 @@ export function SettingsPage() {
   const [selectedTheme, setSelectedTheme] = useState<ThemeMode>(theme)
   const [selectedLang, setSelectedLang] = useState<Language>(language)
 
-  const [defaultLang, setDefaultLang] = useState<'Python 3' | 'C++17' | 'JavaScript'>(() => {
-    return safeGet<'Python 3' | 'C++17' | 'JavaScript'>('default_lang', 'Python 3')
-  })
+  const [defaultLang, setDefaultLang] = useState<CodeLanguage>(() =>
+    toSupportedLanguage(safeGet<string>('default_lang', 'Python 3'))
+  )
 
   const [fontSize, setFontSize] = useState<number>(() => {
     const saved = safeGet<number>('font_size', 14)
@@ -68,9 +69,7 @@ export function SettingsPage() {
   const previewSnippet =
     defaultLang === 'Python 3'
       ? `def solve(nums, target):\n    seen = {}\n    for i, x in enumerate(nums):\n        if target - x in seen:\n            return [seen[target - x], i]\n        seen[x] = i`
-      : defaultLang === 'C++17'
-        ? `vector<int> solve(vector<int>& nums, int target) {\n  unordered_map<int, int> seen;\n  for (int i = 0; i < (int)nums.size(); ++i) {\n    if (seen.count(target - nums[i])) return {seen[target - nums[i]], i};\n    seen[nums[i]] = i;\n  }\n  return {};\n}`
-        : `function solve(nums, target) {\n  const seen = new Map();\n  for (let i = 0; i < nums.length; i++) {\n    if (seen.has(target - nums[i])) return [seen.get(target - nums[i]), i];\n    seen.set(nums[i], i);\n  }\n  return [];\n}`
+      : `function solve(nums, target) {\n  const seen = new Map();\n  for (let i = 0; i < nums.length; i++) {\n    if (seen.has(target - nums[i])) return [seen.get(target - nums[i]), i];\n    seen.set(nums[i], i);\n  }\n  return [];\n}`
 
   return (
     <>
@@ -102,13 +101,13 @@ export function SettingsPage() {
               {t('settings.defaultLang')}
               <select
                 value={defaultLang}
-                onChange={(e) =>
-                  setDefaultLang(e.target.value as 'Python 3' | 'C++17' | 'JavaScript')
-                }
+                onChange={(e) => setDefaultLang(toSupportedLanguage(e.target.value))}
               >
-                <option value="Python 3">Python 3</option>
-                <option value="C++17">C++17</option>
-                <option value="JavaScript">JavaScript</option>
+                {SUPPORTED_LANGUAGES.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
               </select>
             </label>
 
