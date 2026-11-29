@@ -255,64 +255,25 @@
 }
 
 /* Contests, Community, Leaderboard, Profile & Settings */
-.contest-featured-3d {
-  display: grid;
-  grid-template-columns: 14rem 1fr;
-  gap: 1.5rem;
-  padding: 1.5rem;
-  background-color: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  margin-bottom: 1.5rem;
-}
 
-.contest-status-row,
-.contest-problem-deck,
-.contest-featured-actions,
-.contest-meta-strip,
-.contest-prob-mini,
-.contest-card-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.65rem;
-  margin-top: 0.65rem;
-}
-
-.contest-prob-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.4rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background-color: var(--bg);
-  font-size: 0.82rem;
-}
-
-.contest-layout-grid,
 .community-grid {
   display: grid;
   grid-template-columns: 1fr 20rem;
   gap: 1.5rem;
 }
 
-.contest-list,
 .community-feed {
   display: flex;
   flex-direction: column;
   gap: 1rem;
 }
 
-.contest-card,
 .community-card,
 .comm-side-card,
-.contest-standings-card,
 .surface {
   padding: 1.35rem;
 }
 
-.contest-card-top,
 .comm-card-head {
   display: flex;
   align-items: center;
@@ -320,9 +281,7 @@
   margin-bottom: 0.5rem;
 }
 
-.comm-author,
-.standing-row,
-.guild-row {
+.comm-author {
   display: flex;
   align-items: center;
   gap: 0.65rem;

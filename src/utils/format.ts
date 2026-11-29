@@ -130,3 +130,8 @@ export function formatContestTime(
     return `${dt} (GMT+7)`
   }
 }
+
+/** Acceptance rate for display: "61.5%", or "—" when nobody has submitted yet. */
+export function formatAcceptance(rate: number | null | undefined): string {
+  return typeof rate === 'number' && Number.isFinite(rate) ? `${rate.toFixed(1)}%` : '—'
+}

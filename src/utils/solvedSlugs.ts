@@ -1,7 +1,5 @@
 import { safeGet, safeSet } from './storage'
 
-const GUEST_DEFAULT_SOLVED = ['hello-world', 'two-sum']
-
 export function getActiveUserScope(): string {
   const scope = safeGet<string | null>('auth_scope', null)
   if (scope && typeof scope === 'string') return scope
@@ -12,9 +10,8 @@ export function getActiveUserScope(): string {
 export function getSolvedSlugs(): string[] {
   const scope = getActiveUserScope()
   const key = `solved_slugs:${scope}`
-  const fallback = scope === 'guest' ? GUEST_DEFAULT_SOLVED : []
-  const result = safeGet<string[]>(key, fallback)
-  return Array.isArray(result) ? result : fallback
+  const result = safeGet<string[]>(key, [])
+  return Array.isArray(result) ? result : []
 }
 
 export function syncSolvedSlugsForUser(userId: string, serverSlugs: string[]): string[] {

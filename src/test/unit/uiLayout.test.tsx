@@ -66,16 +66,12 @@ describe('UI layout & progressive disclosure', () => {
     expect(expandedPills.length).toBeGreaterThan(9)
   })
 
-  it('does not duplicate the featured live contest inside the contest list when filter is ALL', async () => {
+  it('shows an honest empty state on the Contests page instead of invented contests', async () => {
     const { container } = render(wrap(<ContestsPage />))
-    // Wait a tick for useFetch to resolve
     await screen.findByRole('heading', { level: 1 })
-    const featuredTitle = container.querySelector('.contest-featured-body h2')?.textContent?.trim()
-    const listTitles = Array.from(container.querySelectorAll('.contest-list .contest-card h3')).map(
-      (el) => el.textContent?.trim()
-    )
-    expect(featuredTitle).toBeTruthy()
-    expect(listTitles).not.toContain(featuredTitle)
+    expect(container.querySelector('.contest-card')).toBeNull()
+    expect(container.querySelector('.contest-featured-body')).toBeNull()
+    expect(container.textContent).toMatch(/No contests yet|Chưa có kỳ thi nào/)
   })
 
   it('organizes ProfilePage into focused Overview vs Account & Security tabs so settings stay out of the way', async () => {

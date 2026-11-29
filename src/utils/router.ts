@@ -284,7 +284,6 @@ export function go(path: string) {
 
 // Re-export submission state helpers for backward compatibility
 export {
-  INITIAL_SUBMISSIONS,
   addSubmission,
   getSolvedSlugs,
   getSubmissions,

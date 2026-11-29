@@ -39,9 +39,9 @@ export type Problem = {
   title: LocalizedText
   difficulty: Difficulty
   tags: string[]
-  acceptance: number
+  /** Real acceptance rate (%) from submissions; null until someone has submitted */
+  acceptance?: number | null
   xp: number
-  solved?: boolean
 }
 
 /** Chi tiết đề bài, ví dụ mẫu (I/O), ràng buộc thời gian/bộ nhớ và gợi ý */
@@ -61,14 +61,6 @@ export type ChatEntry = {
   content: string
   create_time?: string
 }
-
-/** Dữ liệu tóm tắt lộ trình học tại trang chủ */
-export type TrackItem = [
-  title: LocalizedText,
-  description: LocalizedText,
-  countLabel: LocalizedText,
-  progressPercent: number,
-]
 
 /** Chi tiết một bài học / thử thách / màn đấu Boss trong lộ trình học */
 export type LearnLesson = {

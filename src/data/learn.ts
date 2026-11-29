@@ -1,43 +1,4 @@
-import { LearnTrackDetail, TrackItem } from '../types'
-
-export const tracks: TrackItem[] = [
-  [
-    { vi: 'Nhập môn Lập trình', en: 'Programming Fundamentals' },
-    { vi: 'Làm chủ biến, cấu trúc rẽ nhánh, vòng lặp và hàm.', en: 'Build confidence with variables, control flow, and functions.' },
-    { vi: '8 bài học', en: '8 lessons' },
-    75,
-  ],
-  [
-    { vi: 'Mảng & Chuỗi ký tự', en: 'Arrays & Strings' },
-    { vi: 'Nắm vững nền tảng cốt lõi của các thuật toán hàng ngày.', en: 'Master the building blocks behind everyday algorithms.' },
-    { vi: '12 bài tập', en: '12 problems' },
-    42,
-  ],
-  [
-    { vi: 'Sắp xếp & Tìm kiếm', en: 'Sorting & Searching' },
-    { vi: 'Tổ chức dữ liệu và truy vấn kết quả hiệu quả trong O(log n).', en: 'Learn to organize data and find answers efficiently.' },
-    { vi: '10 bài tập', en: '10 problems' },
-    20,
-  ],
-  [
-    { vi: 'Ngăn xếp & Hàng đợi', en: 'Stacks & Queues' },
-    { vi: 'Mô hình hóa lịch sử thao tác, lập lịch và cấu trúc lồng nhau.', en: 'Model histories, scheduling, and nested structures.' },
-    { vi: '9 bài tập', en: '9 problems' },
-    0,
-  ],
-  [
-    { vi: 'Cây & Đồ thị', en: 'Trees & Graphs' },
-    { vi: 'Duyệt dữ liệu phân cấp và mạng lưới liên kết bằng BFS/DFS.', en: 'Navigate connected data with confidence.' },
-    { vi: '15 bài tập', en: '15 problems' },
-    0,
-  ],
-  [
-    { vi: 'Quy hoạch động', en: 'Dynamic Programming' },
-    { vi: 'Chia bài toán phức tạp thành các bài toán con chồng lấp tối ưu.', en: 'Turn complex problems into smaller solved states.' },
-    { vi: '12 bài tập', en: '12 problems' },
-    0,
-  ],
-]
+import { LearnTrackDetail } from '../types'
 
 export const learnTracks: LearnTrackDetail[] = [
   {

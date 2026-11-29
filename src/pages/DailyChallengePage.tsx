@@ -1,7 +1,7 @@
 import { Badge, Button } from '../components/common'
 import { Footer } from '../components/layout/Footer'
 import { Header } from '../components/layout/Header'
-import { problems } from '../data'
+import { getDailyProblem, problemDetails } from '../data'
 import { useNow, usePageMeta } from '../hooks'
 import { localize, localizeTopic, useT } from '../i18n'
 import { formatDate } from '../utils/format'
@@ -26,7 +26,8 @@ export function DailyChallengePage() {
   const formattedMonth = formatDate(now, locale, { month: 'long' }).toUpperCase()
   const formattedWeekday = formatDate(now, locale, { weekday: 'long' })
 
-  const dailyProblem = problems.find((p) => p.slug === 'maximum-subarray') || problems[6]
+  const dailyProblem = getDailyProblem(now)
+  const summary = problemDetails[dailyProblem.slug]?.summary
 
   return (
     <>
@@ -43,15 +44,18 @@ export function DailyChallengePage() {
             <small>{formattedWeekday}</small>
           </div>
           <div>
-            <Badge difficulty="Medium" />
+            <Badge difficulty={dailyProblem.difficulty} />
             <h2>{localize(dailyProblem.title, language)}</h2>
-            <p>{t('daily.problemSummary')}</p>
+            {summary && <p>{localize(summary, language)}</p>}
             <div className="tag-row">
-              <span className="tag">{localizeTopic('Arrays', language)}</span>
-              <span className="tag">{localizeTopic('Dynamic Programming', language)}</span>
-              <span className="xp">+100 XP</span>
+              {dailyProblem.tags.map((tag) => (
+                <span className="tag" key={tag}>
+                  {localizeTopic(tag, language)}
+                </span>
+              ))}
+              <span className="xp">+{dailyProblem.xp} XP</span>
             </div>
-            <Button onClick={() => go('/problems/maximum-subarray')}>
+            <Button onClick={() => go(`/problems/${dailyProblem.slug}`)}>
               {t('daily.startBtn')}
             </Button>
           </div>

@@ -24,10 +24,7 @@ export function LearnPage({ slug }: { slug?: string }) {
   const [userScope, setUserScope] = useState(() => getActiveUserScope())
   const learnStorageKey = `learn_completed:${userScope}`
   const [completedIds, setCompletedIds] = useState<string[]>(() => {
-    return safeGet<string[]>(
-      learnStorageKey,
-      userScope === 'guest' ? ['pf-1', 'pf-2', 'as-1', 'ss-1'] : []
-    )
+    return safeGet<string[]>(learnStorageKey, [])
   })
 
   useEffect(() => {
@@ -46,7 +43,7 @@ export function LearnPage({ slug }: { slug?: string }) {
             setCompletedIds(
               safeGet<string[]>(
                 `learn_completed:${scope}`,
-                scope === 'guest' ? ['pf-1', 'pf-2', 'as-1', 'ss-1'] : []
+                []
               )
             )
           }

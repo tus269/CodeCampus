@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { EmptyState, ErrorState, Pagination, Skeleton } from '../components/common'
 import { Footer } from '../components/layout/Footer'
 import { Header } from '../components/layout/Header'
-import { leaders } from '../data'
 import { useFetch, usePageMeta } from '../hooks'
 import { useT } from '../i18n'
+import { go } from '../utils/router'
 
 interface LeaderboardEntry {
   rank: number
@@ -15,24 +15,6 @@ interface LeaderboardEntry {
   xp: number
   level: number
   solved: number
-}
-
-function buildFallbackLeaderboard(): LeaderboardEntry[] {
-  return leaders.map((name, idx) => ({
-    rank: idx + 1,
-    id: `seed-${idx + 1}`,
-    username: name.toLowerCase().replace(/\s+/g, '_'),
-    displayName: name,
-    avatarInitials: name
-      .split(' ')
-      .map((x) => x[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase(),
-    solved: Math.max(12, 132 - idx * 2),
-    xp: Math.max(800, 5120 - idx * 65),
-    level: Math.max(1, 1 + Math.floor(Math.max(800, 5120 - idx * 65) / 150)),
-  }))
 }
 
 export function LeaderboardPage() {
@@ -48,31 +30,18 @@ export function LeaderboardPage() {
     loading,
     error,
     retry,
-  } = useFetch<{ entries: LeaderboardEntry[]; isLive: boolean; currentUserRank: number | null }>(
-    async () => {
-      try {
-        const res = await fetch('/api/leaderboard', { credentials: 'same-origin' })
-        if (res.ok) {
-          const json = await res.json()
-          if (Array.isArray(json?.leaderboard) && json.leaderboard.length > 0) {
-            return {
-              entries: json.leaderboard as LeaderboardEntry[],
-              isLive: true,
-              currentUserRank:
-                typeof json.currentUserRank === 'number' ? json.currentUserRank : null,
-            }
-          }
-        }
-      } catch {
-        // Fallback offline
-      }
-      return { entries: buildFallbackLeaderboard(), isLive: false, currentUserRank: null }
-    },
-    []
-  )
+  } = useFetch<{ entries: LeaderboardEntry[]; currentUserRank: number | null }>(async () => {
+    // Real standings only: an unreachable server shows the error state, an empty board the empty state
+    const res = await fetch('/api/leaderboard', { credentials: 'same-origin' })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const json = await res.json()
+    return {
+      entries: Array.isArray(json?.leaderboard) ? (json.leaderboard as LeaderboardEntry[]) : [],
+      currentUserRank: typeof json?.currentUserRank === 'number' ? json.currentUserRank : null,
+    }
+  }, [])
 
   const leaderList = fetchedPayload?.entries || []
-  const isLive = Boolean(fetchedPayload?.isLive)
   const currentUserRank = fetchedPayload?.currentUserRank ?? null
   const PAGE_SIZE = 50
   const [page, setPage] = useState(1)
@@ -103,26 +72,12 @@ export function LeaderboardPage() {
           <div className="level-panel">
             <div>
               <b>
-                {currentUserRank ? `#${currentUserRank}` : t('leaderboard.yourRank')}{' '}
-                {!isLive && (
-                  <small
-                    className="mock-pill"
-                    style={{
-                      fontSize: '0.72rem',
-                      fontWeight: 'normal',
-                      opacity: 0.85,
-                      marginLeft: '0.25rem',
-                    }}
-                  >
-                    ({t('leaderboard.mockTag')})
-                  </small>
-                )}
+                {currentUserRank
+                  ? t('leaderboard.yourRank', { rank: currentUserRank })
+                  : t('leaderboard.noRank')}
               </b>
-              <span>{t('leaderboard.topPercent')}</span>
+              <span>{t('leaderboard.playerCount', { count: leaderList.length })}</span>
             </div>
-            <i>
-              <b style={{ width: '82%' }} />
-            </i>
           </div>
         </div>
 
@@ -161,6 +116,8 @@ export function LeaderboardPage() {
           <EmptyState
             title={t('leaderboard.emptyTitle')}
             message={t('leaderboard.emptyMsg')}
+            actionText={t('leaderboard.emptyAction')}
+            onAction={() => go('/problems')}
           />
         ) : (
           <>

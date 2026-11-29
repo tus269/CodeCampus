@@ -198,7 +198,7 @@ describe('Leaderboard, community, contests & learning progress', () => {
     expect(saved?.comments.some((c) => c.text === 'Great concise breakdown!')).toBe(true)
   })
 
-  it('persists contest registrations and lesson completions per user in SQLite', async () => {
+  it('rejects contest registration while no contests exist and persists lesson completions', async () => {
     const login = await reqJson('POST', '/api/auth/login', {
       email: 'top_coder@codecampus.edu',
       password: 'Password123',
@@ -211,8 +211,8 @@ describe('Leaderboard, community, contests & learning progress', () => {
       { contestId: 'weekly-arena-48' },
       { Cookie: cookie }
     )
-    expect(c1.status).toBe(200)
-    expect(c1.json.contestRegistrations).toContain('weekly-arena-48')
+    // No contests exist yet, so registration is rejected and nothing is stored
+    expect(c1.status).toBe(400)
 
     const l1 = await reqJson(
       'POST',
@@ -226,7 +226,7 @@ describe('Leaderboard, community, contests & learning progress', () => {
     const prog = await reqJson('GET', '/api/progress', undefined, { Cookie: cookie })
     expect(prog.status).toBe(200)
     expect(prog.json.authenticated).toBe(true)
-    expect(prog.json.contestRegistrations).toContain('weekly-arena-48')
+    expect(prog.json.contestRegistrations).toEqual([])
     expect(prog.json.completedLessons).toContain('pf-3')
   })
 })

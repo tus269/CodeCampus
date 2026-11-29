@@ -18,6 +18,7 @@ import { calculateProgression } from '../hooks/useProgression'
 import { localize, localizeTopic, useT } from '../i18n'
 import { Problem } from '../types'
 import { filterProblems } from '../utils/filterProblems'
+import { formatAcceptance } from '../utils/format'
 import { getSolvedSlugs, getSubmissions, go } from '../utils/router'
 
 function parseUrlFilters() {
@@ -134,7 +135,7 @@ export function ProblemsPage() {
             if (!dbRow) return p
             return {
               ...p,
-              acceptance: Number(dbRow.acceptance) || p.acceptance,
+              acceptance: typeof dbRow.acceptance === 'number' ? dbRow.acceptance : null,
               xp: Number(dbRow.xp) || p.xp,
             }
           })
@@ -392,7 +393,7 @@ export function ProblemsPage() {
           <>
             <div className="judge-problems">
               {paginatedProblems.map((p) => {
-                const isSolved = solvedSlugs.includes(p.slug) || Boolean(p.solved)
+                const isSolved = solvedSlugs.includes(p.slug)
                 const localTitle = localize(p.title, language)
                 return (
                   <article className="judge-card card-3d-hover" key={p.id}>
@@ -434,7 +435,7 @@ export function ProblemsPage() {
                       })}
                     </div>
                     <div className="judge-card-foot">
-                      <small>{t('problems.acceptanceRate', { rate: p.acceptance })}</small>
+                      <small>{t('problems.acceptanceRate', { rate: formatAcceptance(p.acceptance) })}</small>
                       <Button
                         variant={isSolved ? 'secondary' : 'primary'}
                         onClick={() => go(`/problems/${p.slug}`)}
@@ -477,7 +478,7 @@ export function ProblemsPage() {
                 </thead>
                 <tbody>
                   {paginatedProblems.map((p) => {
-                    const isSolved = solvedSlugs.includes(p.slug) || Boolean(p.solved)
+                    const isSolved = solvedSlugs.includes(p.slug)
                     const lastFail = !isSolved
                       ? submissions.find(
                           (s) => s.problemSlug === p.slug && s.verdict !== 'Accepted'
@@ -542,7 +543,7 @@ export function ProblemsPage() {
                         <td>
                           <Badge difficulty={p.difficulty} />
                         </td>
-                        <td className="mono-cell">{p.acceptance.toFixed(1)}%</td>
+                        <td className="mono-cell">{formatAcceptance(p.acceptance)}</td>
                         <td style={{ textAlign: 'right' }}>
                           <Button
                             variant="ghost"
@@ -564,7 +565,7 @@ export function ProblemsPage() {
             {/* Mobile Card List (<640px): Cột quan trọng nhất đặt đầu (Tiêu đề, Độ khó, Trạng thái) */}
             <div className="sm:hidden mobile-table-card-list">
               {paginatedProblems.map((p) => {
-                const isSolved = solvedSlugs.includes(p.slug) || Boolean(p.solved)
+                const isSolved = solvedSlugs.includes(p.slug)
                 const lastFail = !isSolved
                   ? submissions.find(
                       (s) => s.problemSlug === p.slug && s.verdict !== 'Accepted'
@@ -603,7 +604,7 @@ export function ProblemsPage() {
                       ) : (
                         <span className="status-unsolved">{t('problems.unsolvedLabel')}</span>
                       )}
-                      <span className="mono-cell text-xs">{p.acceptance.toFixed(1)}%</span>
+                      <span className="mono-cell text-xs">{formatAcceptance(p.acceptance)}</span>
                     </div>
                     <div className="mobile-table-card-tags">
                       {p.tags.map((tag) => (

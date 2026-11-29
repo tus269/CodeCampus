@@ -139,12 +139,7 @@ describe('Privacy: no PII in localStorage, data export & account deletion', () =
       { title: 'My post to export', excerpt: 'Exportable content here.' },
       { Cookie: cookie }
     )
-    await reqJson(
-      'POST',
-      '/api/progress/contests',
-      { contestId: 'weekly-arena-48' },
-      { Cookie: cookie }
-    )
+    await reqJson('POST', '/api/progress/lessons', { lessonId: 'pf-1' }, { Cookie: cookie })
 
     // Export data
     const exp = await reqJson('GET', '/api/auth/export', undefined, { Cookie: cookie })
@@ -156,7 +151,7 @@ describe('Privacy: no PII in localStorage, data export & account deletion', () =
     expect((exp.json.submissions as unknown[]).length).toBe(1)
     expect((exp.json.chatMessages as unknown[]).length).toBe(2)
     expect((exp.json.communityPosts as unknown[]).length).toBe(1)
-    expect(exp.json.contestRegistrations).toContain('weekly-arena-48')
+    expect(exp.json.completedLessons).toContain('pf-1')
 
     // Wrong password cannot delete account
     const badDel = await reqJson(

@@ -8,8 +8,7 @@ import {
 } from '../components/common'
 import { Footer } from '../components/layout/Footer'
 import { Header } from '../components/layout/Header'
-import { initialCommunityPosts } from '../data'
-import { useAuth, useFetch, usePageMeta } from '../hooks'
+import { useAuth, useFetch, usePageMeta, useToast } from '../hooks'
 import { localize, localizeRelativeTime, localizeTopic, useT } from '../i18n'
 import { CommunityPost } from '../types'
 import { go } from '../utils/router'
@@ -22,31 +21,9 @@ const CATEGORIES = [
   'Guild Tavern',
 ] as const
 
-const GUILD_RANKINGS = [
-  {
-    name: { vi: 'Hội Hiệp sĩ Đại kiện tướng', en: 'Grandmaster Knights' },
-    xp: '14,820',
-    members: 48,
-  },
-  {
-    name: { vi: 'Đội Tiên phong Sài Gòn', en: 'Saigon Cyber Vanguard' },
-    xp: '12,450',
-    members: 64,
-  },
-  {
-    name: { vi: 'Hội Thám hiểm Đồ thị', en: 'Graph Explorers' },
-    xp: '10,910',
-    members: 39,
-  },
-  {
-    name: { vi: 'Lò rèn Rust & C++', en: 'Rust & C++ Forge' },
-    xp: '9,840',
-    members: 52,
-  },
-] as const
-
 export function CommunityPage() {
   const { t, language } = useT()
+  const toast = useToast()
 
   const getCategoryLabel = (cat: string) => {
     switch (cat) {
@@ -72,7 +49,7 @@ export function CommunityPage() {
 
   const [category, setCategory] = useState<string>('All Posts')
   const [search, setSearch] = useState('')
-  const [upvotedIds, setUpvotedIds] = useState<number[]>([101])
+  const [upvotedIds, setUpvotedIds] = useState<number[]>([])
   const [openCommentsId, setOpenCommentsId] = useState<number | null>(101)
   const [commentDraft, setCommentDraft] = useState<Record<number, string>>({})
   const [showComposer, setShowComposer] = useState(false)
@@ -94,20 +71,14 @@ export function CommunityPage() {
     retry,
     setData: setPosts,
   } = useFetch<CommunityPost[]>(async () => {
-    try {
-      const res = await fetch('/api/community/posts', { credentials: 'same-origin' })
-      if (res.ok) {
-        const json = await res.json()
-        if (Array.isArray(json?.upvotedIds)) {
-          setUpvotedIds(json.upvotedIds)
-        }
-        const serverPosts = Array.isArray(json?.posts) ? (json.posts as CommunityPost[]) : []
-        return [...serverPosts, ...initialCommunityPosts]
-      }
-    } catch {
-      // Fallback offline
+    // Real posts only: a failed request shows the error state with retry, never sample posts
+    const res = await fetch('/api/community/posts', { credentials: 'same-origin' })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const json = await res.json()
+    if (Array.isArray(json?.upvotedIds)) {
+      setUpvotedIds(json.upvotedIds)
     }
-    return initialCommunityPosts
+    return Array.isArray(json?.posts) ? (json.posts as CommunityPost[]) : []
   }, [])
 
   const posts = fetchedPosts || []
@@ -134,147 +105,102 @@ export function CommunityPage() {
     return matchCat && matchQuery
   })
 
+  /** Community writes need an account; guests are sent to sign in instead of getting local-only posts. */
+  const requireSignIn = () => {
+    if (user) return true
+    toast.info(t('community.signInRequiredTitle'), t('community.signInRequiredMsg'))
+    go('/login')
+    return false
+  }
+
+  const readError = async (res: Response) => {
+    const json = await res.json().catch(() => null)
+    return String(json?.error || t('community.actionFailedMsg'))
+  }
+
   const handleUpvote = async (id: number) => {
+    if (!requireSignIn()) return
     const already = upvotedIds.includes(id)
-    setUpvotedIds((prev) => (already ? prev.filter((x) => x !== id) : [...prev, id]))
-    setPosts((prev) =>
-      (prev || initialCommunityPosts).map((p) =>
-        p.id === id ? { ...p, upvotes: p.upvotes + (already ? -1 : 1) } : p
+    const applyVote = (voted: boolean, delta: number) => {
+      setUpvotedIds((prev) => (voted ? [...prev.filter((x) => x !== id), id] : prev.filter((x) => x !== id)))
+      setPosts((prev) =>
+        (prev || []).map((p) => (p.id === id ? { ...p, upvotes: Math.max(0, p.upvotes + delta) } : p))
       )
-    )
-    if (user && !user.isDemo) {
-      try {
-        const res = await fetch(`/api/community/posts/${id}/vote`, {
-          method: 'POST',
-          credentials: 'same-origin',
-        })
-        if (res.ok) {
-          const json = await res.json()
-          setPosts((prev) =>
-            (prev || []).map((p) =>
-              p.id === id ? { ...p, upvotes: Number(json.upvotes ?? p.upvotes) } : p
-            )
-          )
-        }
-      } catch {
-        // Giữ trạng thái lạc quan nếu offline
-      }
+    }
+    applyVote(!already, already ? -1 : 1) // optimistic
+    try {
+      const res = await fetch(`/api/community/posts/${id}/vote`, {
+        method: 'POST',
+        credentials: 'same-origin',
+      })
+      if (!res.ok) throw new Error(await readError(res))
+      const json = await res.json()
+      setUpvotedIds((prev) =>
+        json.upvoted ? [...prev.filter((x) => x !== id), id] : prev.filter((x) => x !== id)
+      )
+      setPosts((prev) =>
+        (prev || []).map((p) => (p.id === id ? { ...p, upvotes: Number(json.upvotes ?? p.upvotes) } : p))
+      )
+    } catch (err) {
+      applyVote(already, already ? 1 : -1) // roll back
+      toast.error(t('community.actionFailedTitle'), err instanceof Error ? err.message : undefined)
     }
   }
 
   const handleAddComment = async (postId: number) => {
     const text = (commentDraft[postId] || '').trim()
-    if (!text) return
-    const authorName = user
-      ? `${user.displayName} (Lv.${String(user.level || 1).padStart(2, '0')})`
-      : 'Guest'
-
-    if (user && !user.isDemo) {
-      try {
-        const res = await fetch(`/api/community/posts/${postId}/comments`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify({ content: text }),
-        })
-        if (res.ok) {
-          const json = await res.json()
-          if (json?.comment) {
-            setPosts((prev) =>
-              (prev || []).map((p) =>
-                p.id === postId ? { ...p, comments: [...p.comments, json.comment] } : p
-              )
-            )
-            setCommentDraft((prev) => ({ ...prev, [postId]: '' }))
-            return
-          }
-        }
-      } catch {
-        // Fallback cục bộ nếu bài viết là bài mẫu tĩnh chưa có trong DB
-      }
-    }
-
-    setPosts((prev) =>
-      (prev || initialCommunityPosts).map((p) =>
-        p.id === postId
-          ? {
-              ...p,
-              comments: [
-                ...p.comments,
-                {
-                  author: authorName,
-                  text,
-                  time: { vi: 'Vừa xong', en: 'Just now' },
-                },
-              ],
-            }
-          : p
+    if (!text || !requireSignIn()) return
+    try {
+      const res = await fetch(`/api/community/posts/${postId}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ content: text }),
+      })
+      if (!res.ok) throw new Error(await readError(res))
+      const json = await res.json()
+      setPosts((prev) =>
+        (prev || []).map((p) => (p.id === postId ? { ...p, comments: [...p.comments, json.comment] } : p))
       )
-    )
-    setCommentDraft((prev) => ({ ...prev, [postId]: '' }))
+      setCommentDraft((prev) => ({ ...prev, [postId]: '' }))
+    } catch (err) {
+      toast.error(t('community.actionFailedTitle'), err instanceof Error ? err.message : undefined)
+    }
   }
 
   const handleCreatePost = async (e: FormEvent) => {
     e.preventDefault()
-    if (!newTitle.trim() || !newExcerpt.trim()) return
+    if (!newTitle.trim() || !newExcerpt.trim() || !requireSignIn()) return
 
     const tags = newTags
       .split(',')
       .map((tag) => tag.trim())
       .filter(Boolean)
 
-    if (user && !user.isDemo) {
-      try {
-        const res = await fetch('/api/community/posts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify({
-            category: newCategory,
-            title: newTitle.trim(),
-            excerpt: newExcerpt.trim(),
-            codeSnippet: newCode.trim() || '',
-            tags,
-          }),
-        })
-        if (res.ok) {
-          const json = await res.json()
-          if (json?.post) {
-            setPosts((prev) => [json.post as CommunityPost, ...(prev || [])])
-            setNewTitle('')
-            setNewExcerpt('')
-            setNewCode('')
-            setShowComposer(false)
-            return
-          }
-        }
-      } catch {
-        // Fallback cục bộ khi offline
-      }
+    try {
+      const res = await fetch('/api/community/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          category: newCategory,
+          title: newTitle.trim(),
+          excerpt: newExcerpt.trim(),
+          codeSnippet: newCode.trim() || '',
+          tags,
+        }),
+      })
+      if (!res.ok) throw new Error(await readError(res))
+      const json = await res.json()
+      setPosts((prev) => [json.post as CommunityPost, ...(prev || [])])
+      setNewTitle('')
+      setNewExcerpt('')
+      setNewCode('')
+      setShowComposer(false)
+    } catch (err) {
+      // Keep the draft so nothing typed is lost
+      toast.error(t('community.actionFailedTitle'), err instanceof Error ? err.message : undefined)
     }
-
-    const created: CommunityPost = {
-      id: Date.now(),
-      author: user?.displayName || 'Guest',
-      avatar: user?.avatarInitials || 'GU',
-      level: user?.level || 1,
-      guild: { vi: 'Hội Thám hiểm Codebound', en: 'Codebound Explorers' },
-      category: newCategory,
-      title: newTitle.trim(),
-      excerpt: newExcerpt.trim(),
-      codeSnippet: newCode.trim() || undefined,
-      tags,
-      upvotes: 1,
-      timeAgo: { vi: 'Vừa xong', en: 'Just now' },
-      comments: [],
-    }
-
-    setPosts((prev) => [created, ...(prev || initialCommunityPosts)])
-    setUpvotedIds((prev) => [...prev, created.id])
-    setNewTitle('')
-    setNewExcerpt('')
-    setNewCode('')
-    setShowComposer(false)
   }
 
   return (
@@ -438,8 +364,8 @@ export function CommunityPage() {
               </div>
             ) : filteredPosts.length === 0 ? (
               <EmptyState
-                title={t('community.emptyTitle')}
-                message={t('community.emptyMsg')}
+                title={t(isFiltered ? 'community.emptyTitle' : 'community.noPostsTitle')}
+                message={t(isFiltered ? 'community.emptyMsg' : 'community.noPostsMsg')}
                 actionText={isFiltered ? t('common.clearFilter') : undefined}
                 onAction={isFiltered ? resetFilters : undefined}
               />
@@ -545,27 +471,6 @@ export function CommunityPage() {
           </div>
 
           <aside className="community-sidebar">
-            <div className="comm-side-card">
-              <span className="eyebrow">{t('community.guildsEyebrow')}</span>
-              <h3>{t('community.guildsTitle')}</h3>
-              <div className="guild-list">
-                {GUILD_RANKINGS.map((guild, i) => (
-                  <div className="guild-row" key={guild.name.en}>
-                    <span className="guild-rank">0{i + 1}</span>
-                    <div>
-                      <b>{localize(guild.name, language)}</b>
-                      <small>
-                        {t('community.guildMembersStat', {
-                          xp: guild.xp,
-                          members: guild.members,
-                        })}
-                      </small>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
             <details className="comm-side-card">
               <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
                 {t('community.guidelinesTitle')}

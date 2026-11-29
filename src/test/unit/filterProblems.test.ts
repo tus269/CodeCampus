@@ -4,7 +4,7 @@ import { Problem } from '../../types'
 import { filterProblems } from '../../utils/filterProblems'
 
 const sampleProblems: Problem[] = [
-  { id: 1, slug: 'two-sum', title: 'Two Sum', difficulty: 'Easy', tags: ['Arrays', 'Hash Map'], acceptance: 61, xp: 40, solved: true },
+  { id: 1, slug: 'two-sum', title: 'Two Sum', difficulty: 'Easy', tags: ['Arrays', 'Hash Map'], acceptance: 61, xp: 40 },
   { id: 2, slug: 'valid-parentheses', title: 'Valid Parentheses', difficulty: 'Easy', tags: ['Stack', 'Strings'], acceptance: 58, xp: 45 },
   { id: 3, slug: 'maximum-subarray', title: 'Maximum Subarray', difficulty: 'Medium', tags: ['DP', 'Arrays'], acceptance: 54, xp: 80 },
   { id: 4, slug: 'median-sorted-arrays', title: 'Median of Two Sorted Arrays', difficulty: 'Hard', tags: ['Binary Search', 'Arrays'], acceptance: 38, xp: 180 },

@@ -10,7 +10,6 @@ import { createApiMiddleware, createRequestHandler } from '../../../server/index
 import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 import { SUPPORTED_LANGUAGES, starter, toSupportedLanguage } from '../../data/problems'
 import { learnTracks } from '../../data/learn'
-import { contests } from '../../data/community'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { CONTEST_IDS, LESSON_IDS } from '../../../server/config/contentIds.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
@@ -183,10 +182,11 @@ describe('Progress ids, leaderboard and error responses', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('server allowlists match the lessons and contests in the frontend content', () => {
+  it('server allowlists match the lessons in the frontend content', () => {
     const frontendLessons = learnTracks.flatMap((track) => track.chapters.flatMap((ch) => ch.lessons.map((l) => l.id)))
     expect([...LESSON_IDS].sort()).toEqual([...frontendLessons].sort())
-    expect([...CONTEST_IDS].sort()).toEqual(contests.map((c) => c.id).sort())
+    // No contests exist yet, so no contest id is accepted
+    expect([...CONTEST_IDS]).toEqual([])
   })
 
   it('rejects unknown lesson and contest ids', async () => {

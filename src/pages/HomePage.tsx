@@ -9,12 +9,14 @@ import {
 } from '../components/common'
 import { Footer } from '../components/layout/Footer'
 import { Header } from '../components/layout/Header'
-import { problems } from '../data'
+import { getDailyProblem, learnTracks, problems } from '../data'
 import { useNow, usePageMeta } from '../hooks'
 import { localize, localizeTopic, LocalizedText, useT } from '../i18n'
 import { Difficulty } from '../types'
 import { formatDate } from '../utils/format'
+import { getActiveUserScope } from '../utils/solvedSlugs'
 import { getSolvedSlugs, go } from '../utils/router'
+import { safeGet } from '../utils/storage'
 
 const adventureRegions: {
   key: RegionArtType
@@ -23,8 +25,6 @@ const adventureRegions: {
   topic: LocalizedText
   diff: Difficulty
   slug: string
-  chapters: LocalizedText
-  progress: number
 }[] = [
   {
     key: 'valley',
@@ -39,8 +39,6 @@ const adventureRegions: {
     },
     diff: 'Easy',
     slug: 'programming-fundamentals',
-    chapters: { vi: '8 Bài học', en: '8 Quests' },
-    progress: 75,
   },
   {
     key: 'coast',
@@ -55,8 +53,6 @@ const adventureRegions: {
     },
     diff: 'Easy',
     slug: 'arrays-&-strings',
-    chapters: { vi: '12 Bài học', en: '12 Quests' },
-    progress: 45,
   },
   {
     key: 'stacks',
@@ -71,8 +67,6 @@ const adventureRegions: {
     },
     diff: 'Medium',
     slug: 'stacks-&-queues',
-    chapters: { vi: '9 Bài học', en: '9 Quests' },
-    progress: 60,
   },
   {
     key: 'peaks',
@@ -87,8 +81,6 @@ const adventureRegions: {
     },
     diff: 'Medium',
     slug: 'sorting-&-searching',
-    chapters: { vi: '10 Bài học', en: '10 Quests' },
-    progress: 30,
   },
   {
     key: 'grove',
@@ -103,8 +95,6 @@ const adventureRegions: {
     },
     diff: 'Medium',
     slug: 'trees-&-graphs',
-    chapters: { vi: '15 Bài học', en: '15 Quests' },
-    progress: 20,
   },
   {
     key: 'ruins',
@@ -119,8 +109,6 @@ const adventureRegions: {
     },
     diff: 'Hard',
     slug: 'dynamic-programming',
-    chapters: { vi: '12 Bài học', en: '12 Quests' },
-    progress: 10,
   },
 ]
 
@@ -143,6 +131,42 @@ export function HomePage() {
     addEventListener('codecampus:progress', sync)
     return () => removeEventListener('codecampus:progress', sync)
   }, [])
+
+  // Lessons this visitor actually completed (server copy for signed-in users, kept in storage by LearnPage)
+  const [completedLessons, setCompletedLessons] = useState<string[]>(() =>
+    safeGet<string[]>(`learn_completed:${getActiveUserScope()}`, [])
+  )
+  useEffect(() => {
+    let active = true
+    const sync = () => {
+      const scope = getActiveUserScope()
+      setCompletedLessons(safeGet<string[]>(`learn_completed:${scope}`, []))
+      if (scope === 'guest') return
+      fetch('/api/progress', { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (active && Array.isArray(json?.completedLessons)) setCompletedLessons(json.completedLessons)
+        })
+        .catch(() => {})
+    }
+    sync()
+    addEventListener('codecampus:auth', sync)
+    return () => {
+      active = false
+      removeEventListener('codecampus:auth', sync)
+    }
+  }, [])
+
+  /** Real lesson count and completion % for a learning track. */
+  const trackStats = (slug: string) => {
+    const track = learnTracks.find((tr) => tr.slug === slug)
+    const lessonIds = track ? track.chapters.flatMap((ch) => ch.lessons.map((l) => l.id)) : []
+    const done = lessonIds.filter((id) => completedLessons.includes(id)).length
+    return {
+      lessons: lessonIds.length,
+      progress: lessonIds.length ? Math.round((done / lessonIds.length) * 100) : 0,
+    }
+  }
 
   const handleCourseTabKeyDown = (
     e: React.KeyboardEvent,
@@ -181,7 +205,7 @@ export function HomePage() {
       ? adventureRegions.slice(0, 3)
       : adventureRegions.filter((r) => r.category === courseTab)
 
-  const dailyProblem = problems.find((p) => p.slug === 'maximum-subarray') || problems[6]
+  const dailyProblem = getDailyProblem(now)
 
   return (
     <>
@@ -275,7 +299,7 @@ export function HomePage() {
                 <div className="cdx-course-body">
                   <div className="cdx-course-meta">
                     <Badge difficulty={r.diff} />
-                    <span>{localize(r.chapters, language)}</span>
+                    <span>{t('home.lessonCount', { count: trackStats(r.slug).lessons })}</span>
                   </div>
                   <h3>
                     <button
@@ -289,11 +313,11 @@ export function HomePage() {
                   <p>{localize(r.topic, language)}</p>
                   <div className="cdx-course-progress">
                     <div className="cdx-progress-track">
-                      <i style={{ width: `${r.progress}%` }} />
+                      <i style={{ width: `${trackStats(r.slug).progress}%` }} />
                     </div>
                   </div>
                   <div className="region-foot">
-                    <b>{t('home.courseCleared', { progress: r.progress })}</b>
+                    <b>{t('home.courseCleared', { progress: trackStats(r.slug).progress })}</b>
                     <button
                       type="button"
                       className="cdx-start-link"
@@ -327,7 +351,7 @@ export function HomePage() {
           </div>
           <div className="problem-cards">
             {problems.slice(1, 5).map((p) => {
-              const isSolved = solvedSlugs.includes(p.slug) || Boolean(p.solved)
+              const isSolved = solvedSlugs.includes(p.slug)
               return (
                 <article
                   className="problem-card cdx-prob-card card-3d-hover"
@@ -372,11 +396,14 @@ export function HomePage() {
                 <span>{formatDate(now, locale, { month: 'short' }).toUpperCase()}</span>
               </div>
               <div>
-                <Badge difficulty="Medium" />
+                <Badge difficulty={dailyProblem.difficulty} />
                 <h3>{localize(dailyProblem.title, language)}</h3>
-                <p>{t('home.dailySubMeta')}</p>
+                <p>
+                  {dailyProblem.tags.map((tag) => localizeTopic(tag, language)).join(' · ')} · +
+                  {dailyProblem.xp} XP
+                </p>
               </div>
-              <Button onClick={() => go('/problems/maximum-subarray')}>
+              <Button onClick={() => go(`/problems/${dailyProblem.slug}`)}>
                 {t('home.dailyStartBtn')}
               </Button>
             </div>

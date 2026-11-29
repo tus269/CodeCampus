@@ -104,17 +104,26 @@ export function createProblemsMiddleware(
     if (urlObj.pathname === '/api/problems' && req.method === 'GET') {
       const rows = db
         .prepare(
-          `SELECT p.*, COUNT(tc.id) AS testCaseCount
+          `SELECT p.*,
+                  (SELECT COUNT(*) FROM problem_test_cases tc WHERE tc.problem_id = p.id) AS testCaseCount,
+                  (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id) AS submissionCount,
+                  (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id AND s.result = 0) AS acceptedCount
            FROM problems p
-           LEFT JOIN problem_test_cases tc ON tc.problem_id = p.id
-           GROUP BY p.id
            ORDER BY p.id ASC`
         )
         .all()
-      const problems = rows.map((row) => ({
-        ...row,
-        testCaseCount: Number(row.testCaseCount || 0),
-      }))
+      const problems = rows.map((row) => {
+        const submissionCount = Number(row.submissionCount || 0)
+        const acceptedCount = Number(row.acceptedCount || 0)
+        return {
+          ...row,
+          testCaseCount: Number(row.testCaseCount || 0),
+          submissionCount,
+          acceptedCount,
+          // Real acceptance from submissions (the seeded column held invented numbers); null = no data
+          acceptance: submissionCount > 0 ? Math.round((acceptedCount / submissionCount) * 1000) / 10 : null,
+        }
+      })
       return sendJson(req, res, 200, { problems, data: problems })
     }
 

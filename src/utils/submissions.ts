@@ -1,16 +1,14 @@
-import { INITIAL_SUBMISSIONS } from '../data/initialSubmissions'
 import { SubmissionEntry } from '../types'
 import { getActiveUserScope, getSolvedSlugs, markProblemSolved } from './solvedSlugs'
 import { safeGet, safeSet } from './storage'
 
-export { INITIAL_SUBMISSIONS, getSolvedSlugs, markProblemSolved }
+export { getSolvedSlugs, markProblemSolved }
 
 export function getSubmissions(): SubmissionEntry[] {
   const scope = getActiveUserScope()
   const key = `submissions_v2:${scope}`
-  const fallback = scope === 'guest' ? INITIAL_SUBMISSIONS : []
-  const result = safeGet<SubmissionEntry[]>(key, fallback)
-  return Array.isArray(result) ? result : fallback
+  const result = safeGet<SubmissionEntry[]>(key, [])
+  return Array.isArray(result) ? result : []
 }
 
 export function addSubmission(entry: SubmissionEntry): SubmissionEntry[] {

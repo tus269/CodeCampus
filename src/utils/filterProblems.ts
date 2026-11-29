@@ -19,7 +19,7 @@ export function filterProblems(problems: Problem[], criteria: ProblemFilterCrite
   const q = query.toLowerCase().trim()
 
   return problems.filter((p) => {
-    const isSolved = solvedSlugs.includes(p.slug) || Boolean(p.solved)
+    const isSolved = solvedSlugs.includes(p.slug)
     const titleVi = localize(p.title, 'vi').toLowerCase()
     const titleEn = localize(p.title, 'en').toLowerCase()
     const matchesQuery =

@@ -122,7 +122,7 @@ function runJavaScriptCases(input) {
     if (typeof raw === 'string') {
       try {
         envelope = JSON.parse(raw)
-      } catch (_) {
+      } catch {
         envelope = null
       }
     }

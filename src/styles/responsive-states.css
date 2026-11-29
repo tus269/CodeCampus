@@ -196,13 +196,12 @@
 
 @media (max-width: 1080px) {
   .submissions-split,
-  .contest-layout-grid,
-  .community-grid,
-  .learn-workspace-grid,
-  .learn-hero-banner,
-  .daily-band,
-  .settings-grid,
-  .auth {
+.community-grid,
+.learn-workspace-grid,
+.learn-hero-banner,
+.daily-band,
+.settings-grid,
+.auth {
     grid-template-columns: 1fr;
   }
 
@@ -1016,8 +1015,7 @@
    16. CSS Rendering Containment for Off-Screen Long Lists
    ========================================================================== */
 
-.judge-card,
-.contest-card {
+.judge-card {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 13.5rem;
 }

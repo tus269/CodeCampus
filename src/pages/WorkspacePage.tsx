@@ -40,6 +40,7 @@ import {
   go,
   markProblemSolved,
 } from '../utils/router'
+import { formatAcceptance } from '../utils/format'
 import { getActiveUserScope } from '../utils/solvedSlugs'
 import { safeGet, safeSet } from '../utils/storage'
 
@@ -108,6 +109,24 @@ export function WorkspacePage({ slug }: { slug: string }) {
     detailMsg: string
   } | null>(null)
   const [isSolved, setIsSolved] = useState(() => getSolvedSlugs().includes(problem.slug))
+  // Real acceptance rate from the server (the catalog no longer carries invented numbers)
+  const [acceptance, setAcceptance] = useState<number | null>(null)
+  useEffect(() => {
+    let active = true
+    setAcceptance(null)
+    fetch('/api/problems', { credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        const row = Array.isArray(json?.problems)
+          ? json.problems.find((p: { id?: number }) => Number(p.id) === problem.id)
+          : null
+        if (active && typeof row?.acceptance === 'number') setAcceptance(row.acceptance)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [problem.id])
   const [allSubmissions, setAllSubmissions] = useState(() => getSubmissions())
 
   // Cảnh báo rời trang: Chỉ cảnh báo khi code đã sửa và chưa được nộp thành công
@@ -585,7 +604,7 @@ export function WorkspacePage({ slug }: { slug: string }) {
                 <span className="meta-pill">{t('workspace.timeLimit')}</span>
                 <span className="meta-pill">{t('workspace.memoryLimit')}</span>
                 <span className="meta-pill">
-                  {t('workspace.acceptanceLabel', { rate: problem.acceptance })}
+                  {t('workspace.acceptanceLabel', { rate: formatAcceptance(acceptance) })}
                 </span>
               </div>
 
