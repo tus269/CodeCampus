@@ -2,7 +2,7 @@
 // Endpoints: GET /api/problems, POST /api/judge/run, POST /api/submissions, GET /api/submissions/:id
 import { getEnvConfig } from '../config/env.js'
 import { createJudgeQueue, evaluateSubmission, getProblemTestCases } from '../judge/evaluator.js'
-import { createRateLimiter, getClientIp, readJsonBody, sendJson } from '../utils/http.js'
+import { createRateLimiter, getClientIp, readJsonBody, sendError, sendJson } from '../utils/http.js'
 import { getSessionUser } from './auth.routes.js'
 
 const MAX_SUBMISSION_BODY_BYTES = 64 * 1024 // 64 KB max per code submission
@@ -237,7 +237,7 @@ export function createProblemsMiddleware(
           detail: verdict.detail,
         })
       } catch (err) {
-        return sendJson(req, res, err.status || 500, { error: err.message })
+        return sendError(req, res, err)
       }
     }
 
@@ -325,7 +325,7 @@ export function createProblemsMiddleware(
           submissions: history,
         })
       } catch (err) {
-        return sendJson(req, res, err.status || 500, { error: err.message })
+        return sendError(req, res, err)
       }
     }
 

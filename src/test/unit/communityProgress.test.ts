@@ -208,11 +208,11 @@ describe('Leaderboard, community, contests & learning progress', () => {
     const c1 = await reqJson(
       'POST',
       '/api/progress/contests',
-      { contestId: 'weekly-arena-49' },
+      { contestId: 'weekly-arena-48' },
       { Cookie: cookie }
     )
     expect(c1.status).toBe(200)
-    expect(c1.json.contestRegistrations).toContain('weekly-arena-49')
+    expect(c1.json.contestRegistrations).toContain('weekly-arena-48')
 
     const l1 = await reqJson(
       'POST',
@@ -226,7 +226,7 @@ describe('Leaderboard, community, contests & learning progress', () => {
     const prog = await reqJson('GET', '/api/progress', undefined, { Cookie: cookie })
     expect(prog.status).toBe(200)
     expect(prog.json.authenticated).toBe(true)
-    expect(prog.json.contestRegistrations).toContain('weekly-arena-49')
+    expect(prog.json.contestRegistrations).toContain('weekly-arena-48')
     expect(prog.json.completedLessons).toContain('pf-3')
   })
 })

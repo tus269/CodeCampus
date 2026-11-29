@@ -32,6 +32,47 @@ function readActiveUser(): AuthUser | null {
   return memoryAuthUser
 }
 
+let sessionSync: Promise<void> | null = null
+
+/**
+ * Syncs the client with the server session (`/api/auth/me`), whichever page the visitor lands on.
+ * Concurrent callers (App + Header mounting together) share one in-flight request. Sets the storage scope used for solved problems / submissions, or clears it when
+ * the server says nobody is signed in (e.g. the session expired). Every useAuth() instance updates
+ * through the `codecampus:auth` event.
+ */
+export function syncSession(): Promise<void> {
+  if (sessionSync) return sessionSync
+  // Dọn khóa PII cũ ngay khi khởi động
+  safeRemove(LEGACY_AUTH_STORAGE_KEY)
+  if (typeof fetch !== 'function') return Promise.resolve()
+  sessionSync = fetch('/api/auth/me', { credentials: 'same-origin' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      if (!data || !('user' in data)) return
+      const serverUser: AuthUser | null = data.user ?? null
+      if (serverUser) {
+        memoryAuthUser = serverUser
+        safeSet(AUTH_SCOPE_KEY, String(serverUser.id))
+        if (Array.isArray(serverUser.solvedSlugs)) {
+          syncSolvedSlugsForUser(serverUser.id, serverUser.solvedSlugs)
+        }
+      } else {
+        // Server xác nhận chưa đăng nhập -> xóa trạng thái người dùng
+        memoryAuthUser = null
+        safeRemove(AUTH_SCOPE_KEY)
+      }
+      window.dispatchEvent(new Event('codecampus:auth'))
+      window.dispatchEvent(new Event('codecampus:progress'))
+    })
+    .catch(() => {
+      // Bỏ qua lặng lẽ nếu đang chạy chế độ tĩnh không có backend
+    })
+    .finally(() => {
+      sessionSync = null
+    })
+  return sessionSync
+}
+
 /**
  * Hook quản lý trạng thái tài khoản đăng nhập & quản trị hồ sơ:
  * - Đồng bộ chính xác với phiên backend HttpOnly Cookie (`/api/auth/me`)
@@ -71,37 +112,7 @@ export function useAuth() {
 
   // Đồng bộ phiên đăng nhập thật từ backend (cập nhật cả trường hợp đã hết hạn / chưa đăng nhập)
   useEffect(() => {
-    // Dọn khóa PII cũ ngay khi khởi động
-    safeRemove(LEGACY_AUTH_STORAGE_KEY)
-    if (typeof fetch !== 'function') return
-    let active = true
-    fetch('/api/auth/me', { credentials: 'same-origin' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data || !('user' in data)) return
-        const serverUser: AuthUser | null = data.user ?? null
-        if (serverUser) {
-          memoryAuthUser = serverUser
-          safeSet(AUTH_SCOPE_KEY, String(serverUser.id))
-          if (Array.isArray(serverUser.solvedSlugs)) {
-            syncSolvedSlugsForUser(serverUser.id, serverUser.solvedSlugs)
-          }
-          window.dispatchEvent(new Event('codecampus:auth'))
-          setUser(serverUser)
-        } else {
-          // Server xác nhận chưa đăng nhập -> xóa trạng thái người dùng
-          memoryAuthUser = null
-          safeRemove(AUTH_SCOPE_KEY)
-          window.dispatchEvent(new Event('codecampus:progress'))
-          setUser(null)
-        }
-      })
-      .catch(() => {
-        // Bỏ qua lặng lẽ nếu đang chạy chế độ tĩnh không có backend
-      })
-    return () => {
-      active = false
-    }
+    void syncSession()
   }, [])
 
   const login = useCallback(

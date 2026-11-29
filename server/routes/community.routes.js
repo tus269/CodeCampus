@@ -1,6 +1,7 @@
 // File: server/routes/community.routes.js
 // Real SQLite-backed endpoints for Leaderboard, Community (posts/votes/comments), and User Progress (contests/learn)
-import { createRateLimiter, getClientIp, readJsonBody, sendJson } from '../utils/http.js'
+import { createRateLimiter, getClientIp, readJsonBody, sendError, sendJson } from '../utils/http.js'
+import { CONTEST_IDS, LESSON_IDS } from '../config/contentIds.js'
 import { getSessionUser } from './auth.routes.js'
 
 const MAX_POST_BODY_BYTES = 32 * 1024
@@ -71,13 +72,19 @@ export function createCommunityMiddleware(
       )
       .all()
 
-    const commentRows = db
-      .prepare(
-        `SELECT id, post_id, author_name, content, create_time
-         FROM community_comments
-         ORDER BY id ASC`
-      )
-      .all()
+    // Only the comments of the posts being returned (the posts query is capped at 100)
+    const postIds = postRows.map((p) => Number(p.id))
+    const commentRows =
+      postIds.length === 0
+        ? []
+        : db
+            .prepare(
+              `SELECT id, post_id, author_name, content, create_time
+               FROM community_comments
+               WHERE post_id IN (${postIds.map(() => '?').join(',')})
+               ORDER BY id ASC`
+            )
+            .all(...postIds)
 
     const commentsByPost = new Map()
     for (const c of commentRows) {
@@ -150,20 +157,20 @@ export function createCommunityMiddleware(
       const session = getSessionUser(db, req)
       const currentUserId = session ? Number(session.userId) : null
 
+      // Only players who solved at least one problem; XP = sum of distinct solved problems' XP
       const rows = db
         .prepare(
-          `SELECT u.id, u.username, u.display_name, u.streak_days,
-                  COUNT(DISTINCT CASE WHEN s.result = 0 THEN s.problem_id END) AS solved,
-                  COALESCE(
-                    (SELECT SUM(p.xp) FROM (
-                      SELECT DISTINCT s2.problem_id
-                      FROM submissions s2
-                      WHERE s2.user_id = u.id AND s2.result = 0
-                    ) solved_ids JOIN problems p ON p.id = solved_ids.problem_id),
-                    0
-                  ) AS computed_xp
-           FROM users u
-           LEFT JOIN submissions s ON s.user_id = u.id
+          `WITH solved AS (
+             SELECT DISTINCT user_id, problem_id
+             FROM submissions
+             WHERE result = 0 AND user_id IS NOT NULL
+           )
+           SELECT u.id, u.username, u.display_name,
+                  COUNT(*) AS solved,
+                  COALESCE(SUM(p.xp), 0) AS computed_xp
+           FROM solved s
+           JOIN users u ON u.id = s.user_id
+           JOIN problems p ON p.id = s.problem_id
            GROUP BY u.id
            ORDER BY computed_xp DESC, solved DESC, u.id ASC
            LIMIT 200`
@@ -184,7 +191,6 @@ export function createCommunityMiddleware(
           xp,
           level,
           solved,
-          streak: Number(r.streak_days || 1),
         }
       })
 
@@ -259,7 +265,7 @@ export function createCommunityMiddleware(
         const created = posts.find((p) => p.id === postId)
         return sendJson(req, res, 201, { post: created })
       } catch (err) {
-        return sendJson(req, res, err.status || 400, { error: err.message })
+        return sendError(req, res, err)
       }
     }
 
@@ -339,7 +345,7 @@ export function createCommunityMiddleware(
           },
         })
       } catch (err) {
-        return sendJson(req, res, err.status || 400, { error: err.message })
+        return sendError(req, res, err)
       }
     }
 
@@ -370,7 +376,7 @@ export function createCommunityMiddleware(
       try {
         const body = await readJsonBody(req, 4096)
         const contestId = String(body.contestId || '').trim()
-        if (!contestId || contestId.length > 80) {
+        if (!CONTEST_IDS.has(contestId)) {
           return sendJson(req, res, 400, { error: 'Mã kỳ thi không hợp lệ.' })
         }
         const userId = Number(session.userId)
@@ -392,7 +398,7 @@ export function createCommunityMiddleware(
           ...getProgressForUser(userId),
         })
       } catch (err) {
-        return sendJson(req, res, err.status || 400, { error: err.message })
+        return sendError(req, res, err)
       }
     }
 
@@ -407,7 +413,7 @@ export function createCommunityMiddleware(
       try {
         const body = await readJsonBody(req, 4096)
         const lessonId = String(body.lessonId || '').trim()
-        if (!lessonId || lessonId.length > 80) {
+        if (!LESSON_IDS.has(lessonId)) {
           return sendJson(req, res, 400, { error: 'Mã bài học không hợp lệ.' })
         }
         const userId = Number(session.userId)
@@ -430,7 +436,7 @@ export function createCommunityMiddleware(
           ...getProgressForUser(userId),
         })
       } catch (err) {
-        return sendJson(req, res, err.status || 400, { error: err.message })
+        return sendError(req, res, err)
       }
     }
 

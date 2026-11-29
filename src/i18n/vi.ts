@@ -224,6 +224,7 @@ export const vi: Record<string, string> = {
   'workspace.systemErrorTitle': 'Chưa chấm được bài',
   'workspace.systemErrorNote': 'Đây là lỗi của hệ thống chấm, không phải lỗi trong mã nguồn của bạn. Bài làm chưa được ghi nhận.',
   'workspace.acceptedToastMsg': 'Accepted! Bạn đã giải thành công bài tập #{id} {title}',
+  'workspace.acceptedAgainTitle': 'Accepted lần nữa — bài này đã được tính XP trước đó',
   'workspace.sampleCount': '1 / 1 bộ mẫu',
   'workspace.runningSampleMsg': 'Đang chạy thử nghiệm trên bộ dữ liệu đầu vào tùy chỉnh…',
   'workspace.backToProblems': '← Danh sách bài',
@@ -490,9 +491,8 @@ export const vi: Record<string, string> = {
   'leaderboard.emptyMsg': 'Bảng thành tích mùa giải đang được hệ thống đồng bộ. Vui lòng quay lại sau.',
   'leaderboard.rankBadge': 'HẠNG #{rank}',
   'leaderboard.tableAria': 'Bảng xếp hạng thành viên',
-  'leaderboard.rowAria': 'Hạng #{rank}: {name}, đã giải {solved} bài, {xp} XP, chuỗi {streak} ngày',
+  'leaderboard.rowAria': 'Hạng #{rank}: {name}, đã giải {solved} bài, {xp} XP',
   'leaderboard.solvedCount': 'Đã giải {count} bài',
-  'leaderboard.streakCount': '🔥 Chuỗi {days} ngày',
   'leaderboard.itemLabel': 'thành viên',
 
   // Profile Page

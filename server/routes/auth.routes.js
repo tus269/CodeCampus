@@ -3,7 +3,7 @@
 // scrypt password hashing, DB-backed sessions, HttpOnly/SameSite=Lax/__Host- cookies,
 // profile update, password rotation (revoking other sessions), logout-all, and Clear-Site-Data.
 import crypto from 'node:crypto'
-import { createRateLimiter, getClientIp, readJsonBody, sendJson } from '../utils/http.js'
+import { createRateLimiter, getClientIp, readJsonBody, sendError, sendJson } from '../utils/http.js'
 import { syncPostUpvotes } from './community.routes.js'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -32,6 +32,15 @@ export function verifyPassword(password, storedHash) {
   const actual = crypto.scryptSync(String(password), salt, 64)
   if (expected.length !== actual.length) return false
   return crypto.timingSafeEqual(expected, actual)
+}
+
+// Hash of a random secret nobody knows. Verifying against it when an account does not exist makes
+// "unknown user" cost the same scrypt time as "wrong password", so response timing cannot be used
+// to find out which usernames/emails are registered.
+let dummyPasswordHash = null
+function getDummyPasswordHash() {
+  if (!dummyPasswordHash) dummyPasswordHash = hashPassword(crypto.randomBytes(32).toString('hex'))
+  return dummyPasswordHash
 }
 
 function hashToken(rawToken) {
@@ -235,7 +244,7 @@ export function createAuthMiddleware(
           .get(session.userRow.id)
         return sendJson(req, res, 200, { user: formatPublicUser(db, updatedRow) })
       } catch (err) {
-        return sendJson(req, res, err.status || 500, { error: err.message || 'Lỗi cập nhật hồ sơ.' })
+        return sendError(req, res, err, 'Lỗi cập nhật hồ sơ.')
       }
     }
 
@@ -277,7 +286,7 @@ export function createAuthMiddleware(
 
         return sendJson(req, res, 200, { ok: true, user: session.user })
       } catch (err) {
-        return sendJson(req, res, err.status || 500, { error: err.message || 'Lỗi đổi mật khẩu.' })
+        return sendError(req, res, err, 'Lỗi đổi mật khẩu.')
       }
     }
 
@@ -396,7 +405,7 @@ export function createAuthMiddleware(
         clearSessionCookies(res)
         return sendJson(req, res, 200, { ok: true, deleted: true })
       } catch (err) {
-        return sendJson(req, res, err.status || 500, { error: err.message || 'Lỗi xóa tài khoản.' })
+        return sendError(req, res, err, 'Lỗi xóa tài khoản.')
       }
     }
 
@@ -461,7 +470,10 @@ export function createAuthMiddleware(
           )
           .get(identifier, identifier)
 
-        if (!userRow || !verifyPassword(password, userRow.password_hash)) {
+        const passwordOk = userRow
+          ? verifyPassword(password, userRow.password_hash)
+          : (verifyPassword(password, getDummyPasswordHash()), false)
+        if (!userRow || !passwordOk) {
           return sendJson(req, res, 401, { error: 'Tài khoản hoặc mật khẩu không chính xác.' })
         }
 
@@ -469,7 +481,7 @@ export function createAuthMiddleware(
         setSessionCookie(req, res, rawToken)
         return sendJson(req, res, 200, { user: formatPublicUser(db, userRow) })
       } catch (err) {
-        return sendJson(req, res, err.status || 500, { error: err.message || 'Lỗi xác thực.' })
+        return sendError(req, res, err, 'Lỗi xác thực.')
       }
     }
 

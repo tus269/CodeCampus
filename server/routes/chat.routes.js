@@ -1,7 +1,7 @@
 // File: server/routes/chat.routes.js
 // Endpoint: GET /api/chat?problem_id=... & POST /api/chat
 import { getEnvConfig } from '../config/env.js'
-import { createRateLimiter, getClientIp, readJsonBody, sendJson } from '../utils/http.js'
+import { createRateLimiter, getClientIp, readJsonBody, sendError, sendJson } from '../utils/http.js'
 import { getSessionUser } from './auth.routes.js'
 
 const MAX_CHAT_BODY_BYTES = 16 * 1024 // 16 KB max per chat request
@@ -141,7 +141,7 @@ export function createChatMiddleware(
         const messages = getChatHistory(db, problemId, userId)
         return sendJson(req, res, 200, { messages })
       } catch (err) {
-        return sendJson(req, res, 500, { error: err.message })
+        return sendError(req, res, err, 'Không tải được lịch sử trò chuyện.')
       }
     }
 
@@ -161,9 +161,7 @@ export function createChatMiddleware(
         const result = await processChatTurn(db, body, { userId })
         return sendJson(req, res, 200, result)
       } catch (err) {
-        return sendJson(req, res, err.status || 500, {
-          error: err.message || 'Lỗi server khi xử lý chat',
-        })
+        return sendError(req, res, err, 'Trợ lý tạm thời không phản hồi. Vui lòng thử lại sau.')
       }
     }
 

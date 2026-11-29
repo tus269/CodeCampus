@@ -224,6 +224,7 @@ export const en: Record<string, string> = {
   'workspace.systemErrorTitle': 'Submission not judged',
   'workspace.systemErrorNote': 'This is a judging system problem, not an error in your code. Nothing was recorded.',
   'workspace.acceptedToastMsg': 'Accepted! Successfully solved #{id} {title}',
+  'workspace.acceptedAgainTitle': 'Accepted again — XP was already earned for this problem',
   'workspace.sampleCount': '1 / 1 sample',
   'workspace.runningSampleMsg': 'Executing against custom sample parameters…',
   'workspace.backToProblems': '← Problem Set',
@@ -490,9 +491,8 @@ export const en: Record<string, string> = {
   'leaderboard.emptyMsg': 'Season standings are currently being synchronized. Please check back soon.',
   'leaderboard.rankBadge': 'RANK #{rank}',
   'leaderboard.tableAria': 'Member leaderboard table',
-  'leaderboard.rowAria': 'Rank #{rank}: {name}, {solved} solved, {xp} XP, {streak} day streak',
+  'leaderboard.rowAria': 'Rank #{rank}: {name}, {solved} solved, {xp} XP',
   'leaderboard.solvedCount': '{count} solved',
-  'leaderboard.streakCount': '🔥 {days} day streak',
   'leaderboard.itemLabel': 'warriors',
 
   // Profile Page

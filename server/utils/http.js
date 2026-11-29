@@ -290,3 +290,18 @@ export function createRateLimiter({ windowMs = 60_000, maxRequests = 30, maxEntr
     }
   }
 }
+
+/**
+ * Error response that never leaks internals. Errors thrown on purpose carry a numeric `status`
+ * (400 bad input, 404, 413, 422, 503 …) and a message written for users, so those are returned
+ * as-is. Anything else (SQLite, filesystem, programming errors) is logged server-side and the
+ * client only gets a generic message.
+ */
+export function sendError(req, res, err, fallbackMessage = 'Lỗi máy chủ. Vui lòng thử lại sau.') {
+  const status = Number(err?.status)
+  if (Number.isInteger(status) && status >= 400 && status < 600 && err?.message) {
+    return sendJson(req, res, status, { error: String(err.message) })
+  }
+  console.error('[CodeCampus Server] Unexpected error:', err)
+  return sendJson(req, res, 500, { error: fallbackMessage })
+}

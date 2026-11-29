@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { ErrorBoundary, PageSkeleton, ShortcutsModal } from './components/common'
 import { ProgressionProvider, ThemeProvider, ToastProvider, useHotkeys } from './hooks'
+import { syncSession } from './hooks/useAuth'
 import { LanguageProvider, translateInstant } from './i18n'
 import { HomePage } from './pages/HomePage'
 import { matchRoute } from './utils/router'
@@ -53,6 +54,9 @@ export default function App() {
 
   useEffect(() => {
     document.title = translateInstant('app.defaultTitle')
+    // Every page (including deep links such as /problems/:slug, which has no Header) must know
+    // whether the visitor is signed in before reading per-user progress.
+    void syncSession()
   }, [])
 
   useEffect(() => {

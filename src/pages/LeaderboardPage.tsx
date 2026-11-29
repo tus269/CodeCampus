@@ -15,7 +15,6 @@ interface LeaderboardEntry {
   xp: number
   level: number
   solved: number
-  streak: number
 }
 
 function buildFallbackLeaderboard(): LeaderboardEntry[] {
@@ -33,7 +32,6 @@ function buildFallbackLeaderboard(): LeaderboardEntry[] {
     solved: Math.max(12, 132 - idx * 2),
     xp: Math.max(800, 5120 - idx * 65),
     level: Math.max(1, 1 + Math.floor(Math.max(800, 5120 - idx * 65) / 150)),
-    streak: Math.max(1, 18 - Math.floor(idx / 3)),
   }))
 }
 
@@ -85,7 +83,6 @@ export function LeaderboardPage() {
     avatar: entry.avatarInitials,
     xp: `${entry.xp.toLocaleString()} XP`,
     solved: entry.solved,
-    streak: `${entry.streak}d`,
   }))
 
   const paginatedLeaders = useMemo(() => {
@@ -191,7 +188,6 @@ export function LeaderboardPage() {
                         name: entry.displayName,
                         solved: entry.solved,
                         xp: entry.xp.toLocaleString(),
-                        streak: entry.streak,
                       })}
                       className="ranking-row"
                     >
@@ -200,7 +196,6 @@ export function LeaderboardPage() {
                       <strong>{entry.displayName}</strong>
                       <span>{t('leaderboard.solvedCount', { count: entry.solved })}</span>
                       <span className="xp">{entry.xp.toLocaleString()} XP</span>
-                      <span>{t('leaderboard.streakCount', { days: entry.streak })}</span>
                     </div>
                   )
                 })}

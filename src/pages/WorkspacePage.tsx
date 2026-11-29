@@ -342,12 +342,16 @@ export function WorkspacePage({ slug }: { slug: string }) {
         const subId = String(data.id || `SUB-${Math.floor(1050 + Math.random() * 900)}`)
 
         if (verdict === 'Accepted') {
+          // XP is only earned the first time a problem is solved (same rule as the server)
+          const firstSolve = !getSolvedSlugs().includes(problem.slug)
           markProblemSolved(problem.slug)
           setIsSolved(true)
-          toast.xp(
-            problem.xp,
-            t('workspace.acceptedToastMsg', { id: problem.id, title: problemTitle })
-          )
+          const acceptedMsg = t('workspace.acceptedToastMsg', { id: problem.id, title: problemTitle })
+          if (firstSolve) {
+            toast.xp(problem.xp, acceptedMsg)
+          } else {
+            toast.success(t('workspace.acceptedAgainTitle'), acceptedMsg)
+          }
         }
 
         const updated = addSubmission({

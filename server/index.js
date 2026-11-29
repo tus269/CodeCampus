@@ -136,10 +136,11 @@ export function createRequestHandler({
           timestamp: new Date().toISOString(),
         })
       } catch (err) {
+        console.error('[CodeCampus Server] Healthcheck failed:', err)
         return sendJson(req, res, 503, {
           status: 'degraded',
           db: 'error',
-          error: err?.message || 'Database check failed',
+          error: 'Database check failed',
           timestamp: new Date().toISOString(),
         })
       }

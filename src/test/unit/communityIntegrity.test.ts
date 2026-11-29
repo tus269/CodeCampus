@@ -9,6 +9,12 @@ import { createApiMiddleware, createRequestHandler } from '../../../server/index
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 import { SUPPORTED_LANGUAGES, starter, toSupportedLanguage } from '../../data/problems'
+import { learnTracks } from '../../data/learn'
+import { contests } from '../../data/community'
+// @ts-expect-error - server JS module does not ship .d.ts declarations
+import { CONTEST_IDS, LESSON_IDS } from '../../../server/config/contentIds.js'
+// @ts-expect-error - server JS module does not ship .d.ts declarations
+import { sendError } from '../../../server/utils/http.js'
 
 type Db = { prepare: (sql: string) => { get: (...a: unknown[]) => any; run: (...a: unknown[]) => any } }
 
@@ -142,5 +148,84 @@ describe('Editor only offers languages the judge can grade', () => {
     expect(toSupportedLanguage('Java')).toBe('Python 3')
     expect(toSupportedLanguage(undefined)).toBe('Python 3')
     expect(toSupportedLanguage('JavaScript')).toBe('JavaScript')
+  })
+})
+
+describe('Progress ids, leaderboard and error responses', () => {
+  let tmpDir = ''
+  let dbPath = ''
+  let server: http.Server
+  let baseUrl = ''
+
+  const call = async (method: string, url: string, body?: unknown, cookie?: string) => {
+    const res = await fetch(`${baseUrl}${url}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    return { status: res.status, json: await res.json().catch(() => null), cookie: res.headers.get('set-cookie')?.split(';')[0] }
+  }
+
+  beforeAll(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-progress-'))
+    dbPath = path.join(tmpDir, 'test.sqlite')
+    const db = initDatabase(dbPath)
+    server = http.createServer(
+      createRequestHandler({ apiMiddleware: createApiMiddleware(db), distDir: path.join(tmpDir, 'nd'), db, allowedOrigins: [] })
+    )
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+    baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  })
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    closeDatabase(dbPath)
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('server allowlists match the lessons and contests in the frontend content', () => {
+    const frontendLessons = learnTracks.flatMap((track) => track.chapters.flatMap((ch) => ch.lessons.map((l) => l.id)))
+    expect([...LESSON_IDS].sort()).toEqual([...frontendLessons].sort())
+    expect([...CONTEST_IDS].sort()).toEqual(contests.map((c) => c.id).sort())
+  })
+
+  it('rejects unknown lesson and contest ids', async () => {
+    const cookie = (await call('POST', '/api/auth/register', { username: 'ids_user', email: 'ids@example.test', password: 'Testpass123' }))
+      .cookie as string
+    expect((await call('POST', '/api/progress/lessons', { lessonId: 'made-up-lesson' }, cookie)).status).toBe(400)
+    expect((await call('POST', '/api/progress/contests', { contestId: 'made-up-contest' }, cookie)).status).toBe(400)
+    const ok = await call('POST', '/api/progress/lessons', { lessonId: [...LESSON_IDS][0] }, cookie)
+    expect(ok.status).toBe(200)
+    expect(ok.json.completedLessons).toEqual([[...LESSON_IDS][0]])
+  })
+
+  it('leaderboard lists only players who solved something, without a streak field', async () => {
+    const solver = (await call('POST', '/api/auth/register', { username: 'lb_solver', email: 'lb1@example.test', password: 'Testpass123' }))
+      .cookie as string
+    await call('POST', '/api/auth/register', { username: 'lb_idle', email: 'lb2@example.test', password: 'Testpass123' })
+    const sub = await call('POST', '/api/submissions', { problem_id: 1, language: 'JavaScript', code: 'function solve(){ return "Hello, CodeCampus!" }' }, solver)
+    expect(sub.json.verdict).toBe('Accepted')
+
+    const lb = (await call('GET', '/api/leaderboard')).json.leaderboard
+    expect(lb.map((e: any) => e.username)).toEqual(['lb_solver'])
+    expect(lb[0].xp).toBeGreaterThan(0)
+    expect(lb[0]).not.toHaveProperty('streak')
+  })
+
+  it('sendError returns intended messages but hides unexpected internals', () => {
+    const make = () => {
+      const res: any = { statusCode: 0, headers: {}, body: '', headersSent: false, setHeader(k: string, v: string) { this.headers[k] = v }, getHeader(k: string) { return this.headers[k] }, end(b: unknown) { this.body = Buffer.isBuffer(b) ? b.toString('utf8') : String(b ?? '') } }
+      return res
+    }
+    const req: any = { headers: {} }
+    const intended = Object.assign(new Error('Không tìm thấy bài tập.'), { status: 404 })
+    const r1 = make(); sendError(req, r1, intended); expect(r1.statusCode).toBe(404); expect(r1.body).toContain('Không tìm thấy bài tập.')
+
+    const original = console.error; console.error = () => {}
+    const r2 = make(); sendError(req, r2, new Error('SQLITE_CONSTRAINT: UNIQUE constraint failed: users.email'), 'Generic')
+    console.error = original
+    expect(r2.statusCode).toBe(500)
+    expect(r2.body).not.toContain('SQLITE')
+    expect(r2.body).toContain('Generic')
   })
 })
