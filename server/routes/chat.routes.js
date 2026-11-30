@@ -14,9 +14,10 @@ export function getChatHistory(db, problemId, userId = null) {
   const pid = Number(problemId) || 2
   return db
     .prepare(
-      'SELECT id, problem_id, role, content, create_time FROM chat_messages WHERE problem_id = ? AND user_id = ? ORDER BY id ASC LIMIT 50'
+      'SELECT id, problem_id, role, content, create_time FROM chat_messages WHERE problem_id = ? AND user_id = ? ORDER BY id DESC LIMIT 50'
     )
     .all(pid, Number(userId))
+    .reverse()
 }
 
 export async function processChatTurn(
@@ -41,12 +42,6 @@ export async function processChatTurn(
     const err = new Error('Không tìm thấy bài tập.')
     err.status = 404
     throw err
-  }
-
-  if (userId) {
-    db.prepare(
-      'INSERT INTO chat_messages (problem_id, user_id, role, content) VALUES (?, ?, ?, ?)'
-    ).run(pid, Number(userId), 'user', trimmedMsg)
   }
 
   const problemContext = `Bài tập: "${existingProblem.title}" (${existingProblem.difficulty}). Mô tả: ${existingProblem.description}`
@@ -87,18 +82,17 @@ export async function processChatTurn(
           },
           contents,
           generationConfig: {
-            temperature: 0.4,
             maxOutputTokens: 400,
           },
         }),
       }
     )
 
-    const data = await response.json()
     if (!response.ok) {
-      throw new Error(data?.error?.message || 'Lỗi khi gọi Gemini API')
+      throw new Error(`Gemini API returned HTTP ${response.status}`)
     }
 
+    const data = await response.json()
     reply =
       data?.candidates?.[0]?.content?.parts?.[0]?.text ||
       'Mình chưa phân tích được câu hỏi này, bạn mô tả rõ hơn đoạn code đang vướng nhé!'
@@ -106,8 +100,9 @@ export async function processChatTurn(
 
   if (userId) {
     db.prepare(
-      'INSERT INTO chat_messages (problem_id, user_id, role, content) VALUES (?, ?, ?, ?)'
-    ).run(pid, Number(userId), 'assistant', reply)
+      `INSERT INTO chat_messages (problem_id, user_id, role, content)
+       VALUES (?, ?, 'user', ?), (?, ?, 'assistant', ?)`
+    ).run(pid, Number(userId), trimmedMsg, pid, Number(userId), reply)
   }
 
   return { reply, messages: getChatHistory(db, pid, userId) }

@@ -202,11 +202,6 @@ export const vi: Record<string, string> = {
   // Workspace Page
   'workspace.metaDesc':
     'Giải bài tập {title} ({difficulty}) trực tuyến với trình biên dịch và chấm tự động trên CodeCampus.',
-  'workspace.fallbackSummary':
-    'Cho trước các tham số đầu vào của bài toán {title}, hãy thiết kế thuật toán hiệu quả trả về kết quả chính xác cho mọi trường hợp kiểm thử.',
-  'workspace.fallbackNote':
-    'Đảm bảo chương trình của bạn xử lý đúng các giá trị biên và tuân thủ giới hạn độ phức tạp thời gian yêu cầu.',
-  'workspace.fallbackConstraint1': 'Giới hạn thời gian: 1000 ms · Giới hạn bộ nhớ: 256 MB',
   'workspace.fallbackHint':
     'Hãy cân nhắc sử dụng cấu trúc dữ liệu phụ trợ để tránh việc duyệt lặp lại các phần tử.',
   'workspace.unsavedConfirm':
@@ -224,8 +219,7 @@ export const vi: Record<string, string> = {
   'workspace.systemErrorNote': 'Đây là lỗi của hệ thống chấm, không phải lỗi trong mã nguồn của bạn. Bài làm chưa được ghi nhận.',
   'workspace.acceptedToastMsg': 'Accepted! Bạn đã giải thành công bài tập #{id} {title}',
   'workspace.acceptedAgainTitle': 'Accepted lần nữa — bài này đã được tính XP trước đó',
-  'workspace.sampleCount': '1 / 1 bộ mẫu',
-  'workspace.runningSampleMsg': 'Đang chạy thử nghiệm trên bộ dữ liệu đầu vào tùy chỉnh…',
+  'workspace.runningSampleMsg': 'Đang chạy các test mẫu…',
   'workspace.backToProblems': '← Danh sách bài',
   'workspace.submissionsNav': 'Lịch sử nộp',
   'workspace.academicHintBtn': 'Gợi ý AI',
@@ -239,11 +233,13 @@ export const vi: Record<string, string> = {
   'workspace.tabStatement': 'Đề bài',
   'workspace.tabSubmissions': 'Bài nộp ({count})',
   'workspace.tabEditorial': 'Hướng dẫn & Phân tích',
-  'workspace.timeLimit': 'Giới hạn thời gian: 1000 ms',
-  'workspace.memoryLimit': 'Giới hạn bộ nhớ: 256 MB',
+  'workspace.timeLimit': 'Giới hạn thời gian: {ms} ms',
+  'workspace.memoryLimit': 'Giới hạn bộ nhớ: {mb} MB',
   'workspace.acceptanceLabel': 'Tỷ lệ AC: {rate}',
-  'workspace.example1': 'Ví dụ 1',
-  'workspace.example2': 'Ví dụ 2',
+  'workspace.example': 'Ví dụ {number}',
+  'workspace.loadingStatement': 'Đang tải đề bài…',
+  'workspace.statementUnavailable': 'Chưa tải được đề bài.',
+  'workspace.retryStatement': 'Thử lại',
   'workspace.constraintsTitle': 'Ràng buộc & Bất biến',
   'workspace.submissionHistoryFor': 'Lịch sử nộp bài cho {title}',
   'workspace.colVerdict': 'Trạng thái / Verdict',
@@ -279,8 +275,7 @@ export const vi: Record<string, string> = {
   'workspace.tabAiHint': 'Trợ lý Gợi ý AI',
   'workspace.inputParamsLabel': 'Dữ liệu đầu vào (Input)',
   'workspace.expectedOutputLabel': 'Kết quả kỳ vọng (Expected Output)',
-  'workspace.testcaseHelperText':
-    'Chỉnh sửa dữ liệu đầu vào ở trên rồi nhấn Run để kiểm tra nhanh, hoặc nhấn Submit để chấm toàn bộ bộ test ẩn.',
+  'workspace.testcaseHelperText': 'Run chấm các test mẫu. Submit chấm thêm các test ẩn.',
   'workspace.resultTestcases': 'Bộ kiểm thử:',
   'workspace.resultRuntime': 'Thời gian chạy:',
   'workspace.resultMemory': 'Bộ nhớ:',
@@ -295,6 +290,7 @@ export const vi: Record<string, string> = {
   'chat.headerTitle': 'NIBI Mentor · Trợ lý Socratic AI',
   'chat.headerSub': 'Chỉ gợi ý tư duy · Không giải hộ code',
   'chat.you': 'Bạn',
+  'chat.demoLabel': '[Gợi ý mẫu ngoại tuyến]',
   'chat.thinking': 'Đang phân tích chiến thuật…',
   'chat.inputPlaceholder': 'Hỏi về hướng tiếp cận, độ phức tạp hoặc trường hợp biên…',
   'chat.inputAria': 'Nhập câu hỏi cho trợ lý AI',
@@ -472,7 +468,7 @@ export const vi: Record<string, string> = {
   'profile.title': 'Hồ sơ cá nhân ({name})',
   'profile.metaDesc':
     'Hồ sơ năng lực thuật toán, thống kê bài tập đã giải và tiến trình kinh nghiệm của bạn trên CodeCampus.',
-  'profile.eyebrow': 'HỒ SƠ NĂNG LỰC · HẠNG #{rank}',
+  'profile.eyebrow': 'HỒ SƠ NĂNG LỰC',
   'profile.editSettings': 'Chỉnh sửa cài đặt',
   'profile.statSolved': 'Bài tập đã giải',
   'profile.statTotalXp': 'Tổng điểm XP',

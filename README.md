@@ -17,7 +17,7 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
 
 - **Socratic AI Mentor (NIBI):**
   - Integrated directly into the coding workspace.
-  - Powered by Google Gemini via REST endpoints (`/api/chat`); the model is configurable with `GEMINI_MODEL` (default `gemini-2.5-flash`).
+  - Powered by Google Gemini via REST endpoints (`/api/chat`); the model is configurable with `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
   - Configured with pedagogical system prompts to guide algorithmic thinking, explain edge cases, and analyze Big-O complexity without spoiling solutions.
   - Offline fallback hints when running without external API keys.
 
@@ -153,7 +153,7 @@ Available environment variables:
 | `PORT` | `3001` | Port for the unified backend server and API endpoints |
 | `DB_PATH` | `./database/oj.sqlite` | Filepath for the SQLite database instance |
 | `GEMINI_API_KEY` | *(Optional)* | Google Gemini API key for live AI Mentor suggestions. If omitted, the platform uses intelligent contextual fallback hints. |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model id used by the AI Mentor |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model id used by the AI Mentor |
 | `ALLOWED_ORIGINS` | prod: `https://codecampus.edu.vn` | Comma-separated CORS allowlist (`*` is ignored) |
 | `HSTS_MAX_AGE` | `300` | HSTS `max-age` in seconds |
 | `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Judge0 endpoint for isolated grading. **Required in production** unless `ALLOW_UNSAFE_LOCAL_JUDGE=true` |

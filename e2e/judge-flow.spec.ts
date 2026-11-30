@@ -4,8 +4,14 @@ test.describe('E2E: Complete Online Judge Flow & Theme Persistence', () => {
   test('1. Lọc bài, vào Workspace, Run code, Submit và kiểm tra kết quả Accepted ở Submissions', async ({
     page,
   }) => {
-    // 1. Mở trang danh sách bài tập /problems
-    await page.goto('/problems')
+    // Submissions are stored under an authenticated account.
+    const username = `e2e_${Date.now()}`
+    await page.goto('/register')
+    await page.locator('#auth-username').fill(username)
+    await page.locator('input[type="email"]').fill(`${username}@example.test`)
+    await page.locator('input[type="password"]').fill('StudyDemo42')
+    await page.locator('form button[type="submit"]').click()
+    await expect(page).toHaveURL(/\/problems$/)
     await expect(page).toHaveTitle(/Danh sách bài tập|Problem Catalog/i)
 
     // 2. Tìm kiếm và lọc bài tập
@@ -31,14 +37,19 @@ test.describe('E2E: Complete Online Judge Flow & Theme Persistence', () => {
     const runBtn = page.locator('button').filter({ hasText: /Run/i }).first()
     await expect(runBtn).toBeVisible()
     await runBtn.click()
+    await expect(page.getByText('Accepted', { exact: true }).first()).toBeVisible()
 
     // 5. Bấm nút Submit để nộp bài lên Online Judge
     const submitBtn = page.locator('button').filter({ hasText: /Submit/i }).first()
     await expect(submitBtn).toBeVisible()
-    await submitBtn.click()
-
-    // Chờ quá trình chấm bài hoàn tất (hiển thị Accepted)
-    await expect(page.locator('text=Accepted').first()).toBeVisible({ timeout: 10000 })
+    const [submission] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.url().endsWith('/api/submissions') && response.request().method() === 'POST'
+      ),
+      submitBtn.click(),
+    ])
+    expect(await submission.json()).toMatchObject({ verdict: 'Accepted' })
+    await expect(page.getByText('Accepted', { exact: true }).first()).toBeVisible()
 
     // 6. Chuyển sang trang lịch sử nộp bài /submissions
     await page.goto('/submissions')
@@ -53,10 +64,11 @@ test.describe('E2E: Complete Online Judge Flow & Theme Persistence', () => {
   test('2. Đổi giao diện Sáng / Tối và kiểm tra trạng thái theme còn nguyên sau khi tải lại', async ({
     page,
   }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
     await page.goto('/')
 
     // Bấm nút chuyển sang Dark mode trên Header
-    const darkBtn = page.locator('button').filter({ hasText: /Tối|Dark/i }).first()
+    const darkBtn = page.getByRole('button', { name: /^(Tối|Dark)$/ })
     await darkBtn.click()
 
     // Kiểm tra thuộc tính data-theme="dark" trên thẻ <html>
@@ -69,7 +81,7 @@ test.describe('E2E: Complete Online Judge Flow & Theme Persistence', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 
     // Chuyển lại sang Light mode
-    const lightBtn = page.locator('button').filter({ hasText: /Sáng|Light/i }).first()
+    const lightBtn = page.getByRole('button', { name: /^(Sáng|Light)$/ })
     await lightBtn.click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 
@@ -77,4 +89,34 @@ test.describe('E2E: Complete Online Judge Flow & Theme Persistence', () => {
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   })
+})
+
+test('workspace renders real samples and keeps sample input read-only', async ({ page }) => {
+  await page.goto('/problems/binary-search')
+  await expect(page.getByRole('heading', { name: /Binary Search|Tìm kiếm nhị phân/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^(Ví dụ|Example) 1$/ })).toBeVisible()
+  const sampleInput = page.getByRole('textbox', { name: /Dữ liệu đầu vào|Input Parameters/i })
+  await expect(sampleInput).toHaveValue(/^\[/)
+  await expect(sampleInput).toHaveAttribute('readonly', '')
+})
+
+test('chat renders user and assistant messages as text', async ({ page }) => {
+  const userText = "Learner's <b>sample</b>"
+  const assistantText = 'Example <b>hint</b>'
+  await page.route('**/api/chat*', async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ json: { messages: [] } })
+    } else {
+      await route.fulfill({ json: { reply: assistantText } })
+    }
+  })
+
+  await page.goto('/problems/two-sum')
+  await page.getByRole('button', { name: /^(Gợi ý AI|Academic Hint)$/i }).click()
+  const chat = page.locator('.oj-chat-box')
+  await chat.getByRole('textbox').fill(userText)
+  await chat.getByRole('button', { name: /Gửi|Send/i }).click()
+  await expect(chat.getByText(userText, { exact: true })).toBeVisible()
+  await expect(chat.getByText(assistantText, { exact: true })).toBeVisible()
+  await expect(chat.locator('.oj-msg-bubble b')).toHaveCount(0)
 })

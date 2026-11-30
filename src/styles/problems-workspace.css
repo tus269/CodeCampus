@@ -591,6 +591,12 @@
   overflow-x: auto;
 }
 
+.sample-example,
+.verdict-io-grid pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .problem-copy ul {
   margin: 0;
   padding-left: 1.25rem;

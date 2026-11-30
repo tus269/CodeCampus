@@ -127,6 +127,31 @@ export function createProblemsMiddleware(
       return sendJson(req, res, 200, { problems, data: problems })
     }
 
+    const problemMatch = urlObj.pathname.match(/^\/api\/problems\/([a-z0-9-]+)$/)
+    if (problemMatch && req.method === 'GET') {
+      const problem = db
+        .prepare(
+          `SELECT p.id, p.slug, p.description, p.input_description, p.output_description,
+                  p.constraints_text, p.time_limit, p.memory_limit,
+                  (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id) AS submissionCount,
+                  (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id AND s.result = 0) AS acceptedCount
+           FROM problems p WHERE p.slug = ?`
+        )
+        .get(problemMatch[1])
+      if (!problem) return sendJson(req, res, 404, { error: 'Problem not found' })
+
+      const { submissionCount, acceptedCount, ...statement } = problem
+      const samples = getProblemTestCases(db, problem.id, { sampleOnly: true })
+        .map(({ args, expected }) => ({ args, expected }))
+      return sendJson(req, res, 200, {
+        problem: {
+          ...statement,
+          samples,
+          acceptance: submissionCount > 0 ? Math.round((acceptedCount / submissionCount) * 1000) / 10 : null,
+        },
+      })
+    }
+
     // GET /api/submissions — list authenticated user's persisted submissions from SQLite
     if (urlObj.pathname === '/api/submissions' && req.method === 'GET') {
       const session = getSessionUser(db, req)
@@ -182,14 +207,12 @@ export function createProblemsMiddleware(
       if (!row) {
         return sendJson(req, res, 404, { error: 'Submission not found' })
       }
-      if (row.user_id !== null && row.user_id !== undefined) {
-        const session = getSessionUser(db, req)
-        if (!session) {
-          return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để xem bài nộp này.' })
-        }
-        if (Number(session.userId) !== Number(row.user_id)) {
-          return sendJson(req, res, 403, { error: 'Bạn không có quyền xem bài nộp của người khác.' })
-        }
+      const session = getSessionUser(db, req)
+      if (!session) {
+        return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để xem bài nộp này.' })
+      }
+      if (row.user_id === null || Number(session.userId) !== Number(row.user_id)) {
+        return sendJson(req, res, 403, { error: 'Bạn không có quyền xem bài nộp này.' })
       }
       let info = {}
       try {
@@ -203,9 +226,6 @@ export function createProblemsMiddleware(
         runtime: row.runtime_ms ? `${row.runtime_ms} ms` : 'N/A',
         memory: row.memory_mb ? `${row.memory_mb} MB` : 'N/A',
         passedCases: info.passedCases || '0 / 0',
-        output: info.output || '',
-        expected: info.expected || '',
-        detail: info.detail || '',
         judgeMode: info.judgeMode || 'sandbox-vm',
       })
     }
@@ -243,6 +263,7 @@ export function createProblemsMiddleware(
           passedCases: verdict.passedCases,
           output: verdict.output,
           expected: verdict.expected,
+          sampleInput: verdict.sampleInput,
           detail: verdict.detail,
         })
       } catch (err) {
@@ -294,10 +315,7 @@ export function createProblemsMiddleware(
               passedCases: verdict.passedCases,
               passedCount: verdict.passedCount,
               totalCount: verdict.totalCount,
-              output: verdict.output,
-              expected: verdict.expected,
               judgeMode: verdict.judgeMode,
-              detail: verdict.detail,
             })
           )
 
@@ -328,8 +346,6 @@ export function createProblemsMiddleware(
           passedCount: verdict.passedCount,
           totalCount: verdict.totalCount,
           passedCases: verdict.passedCases,
-          output: verdict.output,
-          expected: verdict.expected,
           detail: verdict.detail,
           submissions: history,
         })

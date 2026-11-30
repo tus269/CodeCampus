@@ -210,7 +210,8 @@ export function SubmissionsPage() {
           <div className="submissions-split">
             <div className="table-card">
               {/* Desktop / Tablet Table View (>=640px) */}
-              <div className="table-responsive-wrapper overflow-x-auto hidden sm:block">
+              {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A keyboard focus target is needed to scroll the table. */}
+              <div className="table-responsive-wrapper overflow-x-auto hidden sm:block" role="region" aria-label={t('submissions.tableAria')} tabIndex={0}>
                 <table
                   className="oj-table"
                   style={{ minWidth: '720px' }}

@@ -43,6 +43,25 @@ describe('Production routing: SPA pages vs unknown API endpoints', () => {
     }
   })
 
+  it('serves real problem statements with only public sample cases', async () => {
+    const response = await fetch(`${baseUrl}/api/problems/binary-search`)
+    expect(response.status).toBe(200)
+    const { problem } = await response.json()
+    expect(problem).toMatchObject({ slug: 'binary-search', description: expect.any(String) })
+
+    const db = initDatabase(dbPath)
+    const rows = db
+      .prepare('SELECT args_json, expected_json FROM problem_test_cases WHERE problem_id = ? AND is_sample = 1 ORDER BY case_index')
+      .all(problem.id) as { args_json: string; expected_json: string }[]
+    expect(rows.length).toBeGreaterThan(0)
+    expect(problem.samples).toEqual(rows.map((row) => ({
+      args: JSON.parse(row.args_json),
+      expected: JSON.parse(row.expected_json),
+    })))
+    const missing = await fetch(`${baseUrl}/api/problems/valid-but-absent-slug`)
+    expect(missing.status).toBe(404)
+  })
+
   it('answers unknown /api endpoints with a JSON 404 instead of the SPA shell', async () => {
     for (const route of ['/api', '/api/nope', '/api/auth/does-not-exist', '/api/problems/extra/path']) {
       const res = await fetch(`${baseUrl}${route}`)

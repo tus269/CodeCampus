@@ -10,6 +10,7 @@ import {
   VerdictBadge,
 } from '../components/common'
 import { ChatAssistant } from '../components/judge/ChatAssistant'
+import { NotFoundPage } from './NotFoundPage'
 import {
   type CodeLanguage,
   SUPPORTED_LANGUAGES,
@@ -19,6 +20,7 @@ import {
   toSupportedLanguage,
 } from '../data'
 import {
+  useFetch,
   useHotkeys,
   usePageMeta,
   useTheme,
@@ -32,7 +34,7 @@ import {
   localizeTopic,
   useT,
 } from '../i18n'
-import { SubmissionVerdict } from '../types'
+import { Problem, SubmissionVerdict } from '../types'
 import {
   addSubmission,
   getSolvedSlugs,
@@ -44,9 +46,24 @@ import { formatAcceptance } from '../utils/format'
 import { getActiveUserScope } from '../utils/solvedSlugs'
 import { safeGet, safeSet } from '../utils/storage'
 
+type ProblemStatement = {
+  description: string
+  input_description: string
+  output_description: string
+  constraints_text: string
+  time_limit: number
+  memory_limit: number
+  acceptance: number | null
+  samples: { args: unknown[]; expected: unknown }[]
+}
+
 export function WorkspacePage({ slug }: { slug: string }) {
+  const problem = problems.find((p) => p.slug === slug)
+  return problem ? <ProblemWorkspace key={slug} problem={problem} /> : <NotFoundPage />
+}
+
+function ProblemWorkspace({ problem }: { problem: Problem }) {
   const { t, language: uiLang } = useT()
-  const problem = problems.find((p) => p.slug === slug) || problems[1]
   const problemTitle = localize(problem.title, uiLang)
 
   // Tiêu đề trang Workspace là tên bài tập
@@ -58,27 +75,40 @@ export function WorkspacePage({ slug }: { slug: string }) {
     }),
   })
 
+  const { data: statement, loading: statementLoading, error: statementError, retry: retryStatement } =
+    useFetch<ProblemStatement>(async () => {
+      const res = await fetch(`/api/problems/${encodeURIComponent(problem.slug)}`)
+      if (!res.ok) throw new Error('Unable to load the problem statement')
+      return (await res.json()).problem
+    }, [problem.slug])
+
   const rawDetail = problemDetails[problem.slug]
   const detailSummary = rawDetail
     ? localize(rawDetail.summary, uiLang)
-    : t('workspace.fallbackSummary', { title: problemTitle })
+    : statement?.description
   const detailNote = rawDetail
     ? localize(rawDetail.note, uiLang)
-    : t('workspace.fallbackNote')
-  const detailEx1 =
-    rawDetail?.ex1 || `Input: sample_input("${problem.slug}", 1)\nOutput: valid_output_1`
-  const detailEx2 =
-    rawDetail?.ex2 || `Input: sample_input("${problem.slug}", 2)\nOutput: valid_output_2`
+    : null
   const detailConstraints = rawDetail
     ? localizeList(rawDetail.constraints, uiLang)
-    : ['1 ≤ n ≤ 10⁵', t('workspace.fallbackConstraint1')]
+    : statement?.constraints_text ? [statement.constraints_text] : []
   const detailHint = rawDetail
     ? localize(rawDetail.hint, uiLang)
     : t('workspace.fallbackHint')
 
-  const defaultCaseInput =
-    detailEx1.split('\n')[0]?.replace(/^Input:\s*/i, '') || 'nums = [2, 7, 11, 15], target = 9'
-  const expectedOutput = detailEx1.split('\n')[1]?.replace(/^Output:\s*/i, '') || '[0, 1]'
+  const samples = statement
+    ? statement.samples.map(({ args, expected }) => ({
+        input: JSON.stringify(args),
+        output: JSON.stringify(expected),
+      }))
+    : [rawDetail?.ex1, rawDetail?.ex2].flatMap((example) => {
+        if (!example) return []
+        const [input, output] = example.split('\n')
+        return [{
+          input: input.replace(/^Input:\s*/i, ''),
+          output: output.replace(/^Output:\s*/i, ''),
+        }]
+      })
 
   const { resolvedTheme, toggleTheme } = useTheme()
   const [mobileTab, setMobileTab] = useState<'statement' | 'code' | 'result'>('statement')
@@ -94,7 +124,6 @@ export function WorkspacePage({ slug }: { slug: string }) {
   const [code, setCode] = useState(() => safeGet<string>(key, starter[language]))
   const [lastSubmittedCode, setLastSubmittedCode] = useState<string | null>(null)
   const [tab, setTab] = useState<'case' | 'result' | 'ai'>('case')
-  const [customInput, setCustomInput] = useState(defaultCaseInput)
   const [running, setRunning] = useState(false)
   // A request that never produced a verdict (judge offline, rate limit, unsupported language,
   // network). Shown on its own so it is never mistaken for a Runtime Error in the user's code.
@@ -106,27 +135,11 @@ export function WorkspacePage({ slug }: { slug: string }) {
     memory: string
     passed: string
     output: string
+    expected: string
+    sampleInput: string
     detailMsg: string
   } | null>(null)
   const [isSolved, setIsSolved] = useState(() => getSolvedSlugs().includes(problem.slug))
-  // Real acceptance rate from the server (the catalog no longer carries invented numbers)
-  const [acceptance, setAcceptance] = useState<number | null>(null)
-  useEffect(() => {
-    let active = true
-    setAcceptance(null)
-    fetch('/api/problems', { credentials: 'same-origin' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        const row = Array.isArray(json?.problems)
-          ? json.problems.find((p: { id?: number }) => Number(p.id) === problem.id)
-          : null
-        if (active && typeof row?.acceptance === 'number') setAcceptance(row.acceptance)
-      })
-      .catch(() => {})
-    return () => {
-      active = false
-    }
-  }, [problem.id])
   const [allSubmissions, setAllSubmissions] = useState(() => getSubmissions())
 
   // Cảnh báo rời trang: Chỉ cảnh báo khi code đã sửa và chưa được nộp thành công
@@ -249,12 +262,6 @@ export function WorkspacePage({ slug }: { slug: string }) {
     setLastSubmittedCode(null)
   }, [key, language])
 
-  useEffect(() => {
-    setCustomInput(defaultCaseInput)
-    setIsSolved(getSolvedSlugs().includes(problem.slug))
-    setLastVerdict(null)
-  }, [problem.slug, defaultCaseInput])
-
   // Đồng bộ lịch sử nộp bài từ SQLite theo tài khoản & cập nhật scope khi đổi người dùng
   useEffect(() => {
     let active = true
@@ -304,8 +311,10 @@ export function WorkspacePage({ slug }: { slug: string }) {
       isSubmit: submit,
       runtime: '—',
       memory: '—',
-      passed: submit ? t('workspace.queueingCases') : t('workspace.sampleCount'),
+      passed: submit ? t('workspace.queueingCases') : '—',
       output: '',
+      expected: '',
+      sampleInput: '',
       detailMsg: submit ? t('workspace.queueingMsg') : t('workspace.runningSampleMsg'),
     })
 
@@ -327,7 +336,11 @@ export function WorkspacePage({ slug }: { slug: string }) {
         return
       }
 
-      const verdict = (data.verdict || data.status || 'Wrong Answer') as SubmissionVerdict
+      if (typeof data.verdict !== 'string') {
+        throw new Error('Invalid judge response')
+      }
+
+      const verdict = data.verdict as SubmissionVerdict
       const runtimeStr =
         verdict === 'Compile Error' || data.runtime_ms === undefined
           ? 'N/A'
@@ -352,6 +365,8 @@ export function WorkspacePage({ slug }: { slug: string }) {
         memory: memoryStr,
         passed: passedStr,
         output: outputStr,
+        expected: typeof data.expected === 'string' ? data.expected : '',
+        sampleInput: typeof data.sampleInput === 'string' ? data.sampleInput : '',
         detailMsg: detailStr,
       })
       setRunning(false)
@@ -598,13 +613,17 @@ export function WorkspacePage({ slug }: { slug: string }) {
           </div>
 
           {leftTab === 'desc' && (
-            <article className="problem-copy" role="tabpanel" id="panel-desc" aria-labelledby="tab-desc">
+            <article className="problem-copy" role="tabpanel" id="panel-desc" aria-labelledby="tab-desc" tabIndex={0}>
               <div className="problem-meta-row">
                 <Badge difficulty={problem.difficulty} />
-                <span className="meta-pill">{t('workspace.timeLimit')}</span>
-                <span className="meta-pill">{t('workspace.memoryLimit')}</span>
+                {statement && (
+                  <>
+                    <span className="meta-pill">{t('workspace.timeLimit', { ms: statement.time_limit })}</span>
+                    <span className="meta-pill">{t('workspace.memoryLimit', { mb: statement.memory_limit })}</span>
+                  </>
+                )}
                 <span className="meta-pill">
-                  {t('workspace.acceptanceLabel', { rate: formatAcceptance(acceptance) })}
+                  {t('workspace.acceptanceLabel', { rate: formatAcceptance(statement?.acceptance) })}
                 </span>
               </div>
 
@@ -620,28 +639,42 @@ export function WorkspacePage({ slug }: { slug: string }) {
                 ))}
               </div>
 
-              <p>{detailSummary}</p>
-              <p>{detailNote}</p>
+              {detailSummary && <p>{detailSummary}</p>}
+              {detailNote && <p>{detailNote}</p>}
+              {statement && !rawDetail && (
+                <>
+                  <p><strong>{t('workspace.resultInput')}</strong> · {statement.input_description}</p>
+                  <p><strong>{t('workspace.resultOutput')}</strong> · {statement.output_description}</p>
+                </>
+              )}
+              {statementLoading && !rawDetail && <p role="status">{t('workspace.loadingStatement')}</p>}
+              {statementError && (
+                <div role="status">
+                  <p>{t('workspace.statementUnavailable')}</p>
+                  <Button variant="secondary" onClick={retryStatement}>{t('workspace.retryStatement')}</Button>
+                </div>
+              )}
 
-              <h3>{t('workspace.example1')}</h3>
-              <pre>{detailEx1}</pre>
-
-              <h3>{t('workspace.example2')}</h3>
-              <pre>{detailEx2}</pre>
-
-              <h3>{t('workspace.constraintsTitle')}</h3>
-              <ul>
-                {detailConstraints.map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ul>
+              {samples.map((sample, index) => (
+                <section key={index}>
+                  <h3>{t('workspace.example', { number: index + 1 })}</h3>
+                  <pre className="sample-example">{`${t('workspace.resultInput')}: ${sample.input}\n${t('workspace.resultOutput')}: ${sample.output}`}</pre>
+                </section>
+              ))}
+              {detailConstraints.length > 0 && (
+                <>
+                  <h3>{t('workspace.constraintsTitle')}</h3>
+                  <ul>{detailConstraints.map((constraint) => <li key={constraint}>{constraint}</li>)}</ul>
+                </>
+              )}
             </article>
           )}
 
           {leftTab === 'sub' && (
             <div className="problem-copy" role="tabpanel" id="panel-sub" aria-labelledby="tab-sub">
               <h3>{t('workspace.submissionHistoryFor', { title: problemTitle })}</h3>
-              <div className="table-responsive-wrapper overflow-x-auto">
+              {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A keyboard focus target is needed to scroll the table. */}
+              <div className="table-responsive-wrapper overflow-x-auto" role="region" aria-label={t('submissions.tableAria')} tabIndex={0}>
                 <table className="oj-table compact-table" style={{ minWidth: '420px' }}>
                   <thead>
                     <tr>
@@ -854,14 +887,11 @@ export function WorkspacePage({ slug }: { slug: string }) {
                 <div className="testcase-grid">
                   <label>
                     <span>{t('workspace.inputParamsLabel')}</span>
-                    <input
-                      value={customInput}
-                      onChange={(e) => setCustomInput(e.target.value)}
-                    />
+                    <input value={samples[0]?.input ?? ''} readOnly />
                   </label>
                   <label>
                     <span>{t('workspace.expectedOutputLabel')}</span>
-                    <input value={expectedOutput} readOnly />
+                    <input value={samples[0]?.output ?? ''} readOnly />
                   </label>
                 </div>
                 <small>{t('workspace.testcaseHelperText')}</small>
@@ -902,11 +932,11 @@ export function WorkspacePage({ slug }: { slug: string }) {
                         <div style={{ marginTop: '0.85rem' }}>
                           <Skeleton height="0.45rem" borderRadius="999px" />
                         </div>
-                      ) : (
+                      ) : lastVerdict.sampleInput ? (
                         <div className="verdict-io-grid">
                           <div>
                             <span>{t('workspace.resultInput')}</span>
-                            <pre>{customInput}</pre>
+                            <pre>{lastVerdict.sampleInput}</pre>
                           </div>
                           <div>
                             <span>{t('workspace.resultOutput')}</span>
@@ -914,10 +944,10 @@ export function WorkspacePage({ slug }: { slug: string }) {
                           </div>
                           <div>
                             <span>{t('workspace.resultExpected')}</span>
-                            <pre>{expectedOutput}</pre>
+                            <pre>{lastVerdict.expected}</pre>
                           </div>
                         </div>
-                      )}
+                      ) : null}
                     </div>
                   ) : (
                     <p className="muted-empty">{t('workspace.noEvaluationYet')}</p>

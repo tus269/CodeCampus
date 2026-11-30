@@ -97,6 +97,7 @@ export function ChatAssistant({ problemId, problemTitle, problemHint }: ChatAssi
     if (!trimmed || loading) return
 
     const prevHistory = messages.slice(-8)
+    const demoReply = () => `${t('chat.demoLabel')}\n${buildSmartSocraticReply(trimmed, problemTitle, problemHint)}`
     setMessages((prev) => [...prev, { role: 'user', content: trimmed }])
     setInput('')
     setLoading(true)
@@ -120,7 +121,7 @@ export function ChatAssistant({ problemId, problemTitle, problemHint }: ChatAssi
         ...prev,
         {
           role: 'assistant',
-          content: data.reply || buildSmartSocraticReply(trimmed, problemTitle, problemHint),
+          content: typeof data.reply === 'string' && data.reply ? data.reply : demoReply(),
         },
       ])
     } catch {
@@ -129,7 +130,7 @@ export function ChatAssistant({ problemId, problemTitle, problemHint }: ChatAssi
         ...prev,
         {
           role: 'assistant',
-          content: buildSmartSocraticReply(trimmed, problemTitle, problemHint),
+          content: demoReply(),
         },
       ])
     } finally {

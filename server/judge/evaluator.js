@@ -170,6 +170,7 @@ function makeVerdict(status, fields = {}) {
     passedCases: `${passedCount} / ${totalCount}`,
     output: fields.output ?? '',
     expected: fields.expected ?? '',
+    sampleInput: fields.sampleInput ?? '',
     judgeMode: fields.judgeMode ?? 'unknown',
     detail: fields.detail ?? status,
   }
@@ -191,6 +192,7 @@ function parseActual(result) {
 export function gradeEnvelope({ envelope, testCases, judgeMode, limitMs }) {
   const totalCount = testCases.length
   const env = envelope && typeof envelope === 'object' ? envelope : { phase: 'crash' }
+  const canShowDiagnostics = testCases.every((testCase) => testCase.isSample)
   const base = {
     judgeMode,
     totalCount,
@@ -217,7 +219,7 @@ export function gradeEnvelope({ envelope, testCases, judgeMode, limitMs }) {
       return makeVerdict('Runtime Error', {
         ...base,
         output: 'Runtime Error',
-        detail: String(env.detail || 'Runtime Error').slice(0, 2000),
+        detail: canShowDiagnostics ? String(env.detail || 'Runtime Error').slice(0, 2000) : 'Runtime Error',
       })
     case 'tle':
       return makeVerdict('Time Limit Exceeded', {
@@ -237,7 +239,9 @@ export function gradeEnvelope({ envelope, testCases, judgeMode, limitMs }) {
       return makeVerdict('Runtime Error', {
         ...base,
         output: 'Runtime Error',
-        detail: String(env.detail || 'Không thể phân tích kết quả chạy bài.').slice(0, 2000),
+        detail: canShowDiagnostics
+          ? String(env.detail || 'Không thể phân tích kết quả chạy bài.').slice(0, 2000)
+          : 'Không thể phân tích kết quả chạy bài.',
       })
   }
 
@@ -248,13 +252,13 @@ export function gradeEnvelope({ envelope, testCases, judgeMode, limitMs }) {
 
   const results = Array.isArray(env.results) ? env.results : []
   let passedCount = 0
-  let lastActualJson = ''
-  let lastExpectedJson = ''
+  let lastSample = {}
 
   for (let i = 0; i < totalCount; i++) {
     const tc = testCases[i]
     const result = results[i]
     const shownExpected = tc.isSample ? JSON.stringify(tc.expected) : '[Hidden Test Case]'
+    const sampleInput = tc.isSample ? JSON.stringify(tc.args) : ''
 
     if (!result) {
       return makeVerdict('Runtime Error', {
@@ -262,6 +266,7 @@ export function gradeEnvelope({ envelope, testCases, judgeMode, limitMs }) {
         passedCount,
         output: 'Runtime Error',
         expected: shownExpected,
+        sampleInput,
         detail: `Test #${tc.caseIndex}: chương trình dừng trước khi trả kết quả.`,
       })
     }
@@ -271,32 +276,37 @@ export function gradeEnvelope({ envelope, testCases, judgeMode, limitMs }) {
         passedCount,
         output: `TLE ở Test #${tc.caseIndex}`,
         expected: shownExpected,
+        sampleInput,
         detail: `Test #${tc.caseIndex}: Vượt quá giới hạn thời gian (${limitMs} ms).`,
       })
     }
     if (result.kind !== 'ok') {
-      const message = String(result.message || 'Runtime Error').slice(0, 500)
+      const message = tc.isSample
+        ? String(result.message || 'Runtime Error').slice(0, 500)
+        : 'Runtime Error'
       return makeVerdict('Runtime Error', {
         ...base,
         passedCount,
         output: message,
         expected: shownExpected,
+        sampleInput,
         detail: `Test #${tc.caseIndex}: ${message}`,
       })
     }
 
     const actual = parseActual(result)
-    lastActualJson = actual === undefined ? 'undefined' : JSON.stringify(actual)
-    lastExpectedJson = JSON.stringify(tc.expected)
+    const actualJson = actual === undefined ? 'undefined' : JSON.stringify(actual)
+    lastSample = tc.isSample ? { output: actualJson, expected: shownExpected, sampleInput } : {}
 
     if (!compareOutputs(actual, tc.expected, tc.compareMode)) {
       return makeVerdict('Wrong Answer', {
         ...base,
         passedCount,
-        output: tc.isSample ? lastActualJson : `[Hidden Case #${tc.caseIndex}] Output không khớp`,
+        output: tc.isSample ? actualJson : `[Hidden Case #${tc.caseIndex}] Output không khớp`,
         expected: shownExpected,
+        sampleInput,
         detail: tc.isSample
-          ? `Sai ở Test mẫu #${tc.caseIndex}: Input ${JSON.stringify(tc.args)} → Mong đợi ${lastExpectedJson}, nhưng nhận được ${lastActualJson}.`
+          ? `Sai ở Test mẫu #${tc.caseIndex}: Input ${JSON.stringify(tc.args)} → Mong đợi ${shownExpected}, nhưng nhận được ${actualJson}.`
           : `Sai ở Test ẩn #${tc.caseIndex} (${passedCount} / ${totalCount} test đạt).`,
       })
     }
@@ -306,8 +316,7 @@ export function gradeEnvelope({ envelope, testCases, judgeMode, limitMs }) {
   return makeVerdict('Accepted', {
     ...base,
     passedCount,
-    output: lastActualJson,
-    expected: lastExpectedJson,
+    ...lastSample,
     detail: `Vượt qua toàn bộ ${passedCount} / ${totalCount} test case trong cơ sở dữ liệu.`,
   })
 }

@@ -202,11 +202,6 @@ export const en: Record<string, string> = {
   // Workspace Page
   'workspace.metaDesc':
     'Solve {title} ({difficulty}) online with automated compiler and test case verification on CodeCampus.',
-  'workspace.fallbackSummary':
-    'Given the input parameters for {title}, design an efficient algorithm that returns the exact expected output for all valid test cases.',
-  'workspace.fallbackNote':
-    'Ensure your implementation handles boundary values cleanly and adheres to the required asymptotic time complexity.',
-  'workspace.fallbackConstraint1': 'Time Limit: 1000 ms · Memory Limit: 256 MB',
   'workspace.fallbackHint':
     'Consider maintaining an auxiliary structure to avoid redundant rescans over the input.',
   'workspace.unsavedConfirm':
@@ -224,8 +219,7 @@ export const en: Record<string, string> = {
   'workspace.systemErrorNote': 'This is a judging system problem, not an error in your code. Nothing was recorded.',
   'workspace.acceptedToastMsg': 'Accepted! Successfully solved #{id} {title}',
   'workspace.acceptedAgainTitle': 'Accepted again — XP was already earned for this problem',
-  'workspace.sampleCount': '1 / 1 sample',
-  'workspace.runningSampleMsg': 'Executing against custom sample parameters…',
+  'workspace.runningSampleMsg': 'Running the sample test cases…',
   'workspace.backToProblems': '← Problem Set',
   'workspace.submissionsNav': 'Submissions',
   'workspace.academicHintBtn': 'Academic Hint',
@@ -239,11 +233,13 @@ export const en: Record<string, string> = {
   'workspace.tabStatement': 'Problem Statement',
   'workspace.tabSubmissions': 'Submissions ({count})',
   'workspace.tabEditorial': 'Editorial Notes',
-  'workspace.timeLimit': 'Time Limit: 1000 ms',
-  'workspace.memoryLimit': 'Memory Limit: 256 MB',
+  'workspace.timeLimit': 'Time Limit: {ms} ms',
+  'workspace.memoryLimit': 'Memory Limit: {mb} MB',
   'workspace.acceptanceLabel': 'Acceptance: {rate}',
-  'workspace.example1': 'Example 1',
-  'workspace.example2': 'Example 2',
+  'workspace.example': 'Example {number}',
+  'workspace.loadingStatement': 'Loading the problem statement…',
+  'workspace.statementUnavailable': 'Unable to load the problem statement.',
+  'workspace.retryStatement': 'Retry',
   'workspace.constraintsTitle': 'Constraints & Invariants',
   'workspace.submissionHistoryFor': 'Submission History for {title}',
   'workspace.colVerdict': 'Status / Verdict',
@@ -279,8 +275,7 @@ export const en: Record<string, string> = {
   'workspace.tabAiHint': 'Academic Hint Assistant',
   'workspace.inputParamsLabel': 'Input Parameters',
   'workspace.expectedOutputLabel': 'Expected Output',
-  'workspace.testcaseHelperText':
-    'Edit the input above and press Run to test custom cases, or press Submit to evaluate against all hidden judge cases.',
+  'workspace.testcaseHelperText': 'Run checks the sample cases. Submit also checks the hidden cases.',
   'workspace.resultTestcases': 'Testcases:',
   'workspace.resultRuntime': 'Runtime:',
   'workspace.resultMemory': 'Memory:',
@@ -295,6 +290,7 @@ export const en: Record<string, string> = {
   'chat.headerTitle': 'NIBI Mentor · Socratic AI',
   'chat.headerSub': 'Hints only · Never spoils full solutions',
   'chat.you': 'You',
+  'chat.demoLabel': '[Offline demo hint]',
   'chat.thinking': 'Analyzing algorithmic strategy…',
   'chat.inputPlaceholder': 'Ask about approach, complexity, or edge cases…',
   'chat.inputAria': 'Enter question for AI mentor',
@@ -472,7 +468,7 @@ export const en: Record<string, string> = {
   'profile.title': 'Adventurer Profile ({name})',
   'profile.metaDesc':
     'Your algorithmic dossier, solved problem statistics, and XP progression on CodeCampus.',
-  'profile.eyebrow': 'ADVENTURER DOSSIER · GUILD RANK #{rank}',
+  'profile.eyebrow': 'ADVENTURER DOSSIER',
   'profile.editSettings': 'Edit settings',
   'profile.statSolved': 'Problems solved',
   'profile.statTotalXp': 'Total XP',

@@ -311,7 +311,7 @@ export function createAuthMiddleware(
         .get(userId)
 
       const submissions = safeAll(
-        'SELECT id, problem_id, language, code, result, runtime_ms, memory_mb, info, create_time FROM submissions WHERE user_id = ? ORDER BY id DESC',
+        'SELECT id, problem_id, language, code, result, runtime_ms, memory_mb, create_time FROM submissions WHERE user_id = ? ORDER BY id DESC',
         userId
       )
       const chatMessages = safeAll(
