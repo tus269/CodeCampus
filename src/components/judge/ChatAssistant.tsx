@@ -1,21 +1,34 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
+import { Button, Icon } from '../common'
 import { ChatEntry } from '../../types'
 
 type ChatAssistantProps = {
   problemId: number
   problemTitle: string
   problemHint?: string
+  expanded: boolean
+  onToggleExpanded: () => void
 }
 
-export function ChatAssistant({ problemId, problemTitle, problemHint }: ChatAssistantProps) {
+export function ChatAssistant({
+  problemId,
+  problemTitle,
+  problemHint,
+  expanded,
+  onToggleExpanded,
+}: ChatAssistantProps) {
   const { t, language } = useT()
   const [messages, setMessages] = useState<ChatEntry[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
 
-  const quickPrompts = [t('chat.prompt1'), t('chat.prompt2'), t('chat.prompt3')]
+  const quickPrompts = [
+    { label: t('chat.quickApproach'), question: t('chat.prompt1') },
+    { label: t('chat.quickComplexity'), question: t('chat.prompt2') },
+    { label: t('chat.quickEdgeCases'), question: t('chat.prompt3') },
+  ]
 
   const buildSmartSocraticReply = (query: string, title: string, hint?: string): string => {
     const q = query.toLowerCase()
@@ -87,8 +100,17 @@ export function ChatAssistant({ problemId, problemTitle, problemHint }: ChatAssi
   }, [problemId, problemTitle, t])
 
   useEffect(() => {
-    if (listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight
+    const list = listRef.current
+    const latest = list?.lastElementChild
+    if (!list || !latest) return
+
+    // A reply taller than the transcript starts at its first line.
+    const latestRect = latest.getBoundingClientRect()
+    if (latestRect.height > list.clientHeight) {
+      const topPadding = Number.parseFloat(getComputedStyle(list).paddingTop)
+      list.scrollTop += latestRect.top - list.getBoundingClientRect().top - topPadding
+    } else {
+      list.scrollTop = list.scrollHeight
     }
   }, [messages, loading])
 
@@ -144,59 +166,75 @@ export function ChatAssistant({ problemId, problemTitle, problemHint }: ChatAssi
   }
 
   return (
-    <div className="oj-chat-box" aria-label={t('chat.ariaLabel')}>
-      <div className="oj-chat-header">
-        <div className="oj-chat-title">
-          <span className="oj-chat-dot" />
-          <b>{t('chat.headerTitle')}</b>
+    <div className="oj-chat-box">
+      <header className="oj-chat-header">
+        <div className="oj-chat-identity">
+          <span className="oj-chat-avatar" aria-hidden="true">N</span>
+          <div>
+            <strong className="oj-chat-title">{t('chat.headerTitle')}</strong>
+            <p className="oj-chat-policy">{t('chat.headerSub')}</p>
+          </div>
         </div>
-        <span className="oj-chat-policy">{t('chat.headerSub')}</span>
-      </div>
+        <Button
+          variant="secondary"
+          className="oj-chat-expand"
+          onClick={onToggleExpanded}
+        >
+          {!expanded && <Icon name="expand" />}
+          {t(expanded ? 'chat.collapse' : 'chat.expand')}
+        </Button>
+      </header>
 
-      <div className="oj-chat-chips">
-        {quickPrompts.map((q) => (
-          <button
-            key={q}
-            type="button"
-            disabled={loading}
-            onClick={() => sendMessage(q)}
-            className="oj-chip"
-          >
-            {q}
-          </button>
-        ))}
-      </div>
-
-      <div className="oj-chat-messages" ref={listRef}>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keep the scrollable transcript reachable by keyboard. */}
+      <div className="oj-chat-messages" role="log" aria-label={t('chat.ariaLabel')} tabIndex={0} ref={listRef}>
         {messages.map((m, i) => (
           <div key={m.id ?? i} className={`oj-msg ${m.role}`}>
             <span className="oj-msg-role">{m.role === 'user' ? t('chat.you') : 'NIBI'}</span>
-            <div className="oj-msg-bubble" style={{ whiteSpace: 'pre-line' }}>
-              {m.content}
-            </div>
+            <div className="oj-msg-bubble">{m.content}</div>
           </div>
         ))}
         {loading && (
           <div className="oj-msg assistant">
             <span className="oj-msg-role">NIBI</span>
-            <div className="oj-msg-bubble oj-msg-loading">
-              <i className="oj-spinner" /> {t('chat.thinking')}
-            </div>
+            <div className="oj-msg-bubble oj-msg-loading">{t('chat.thinking')}</div>
           </div>
         )}
       </div>
 
-      <form className="oj-chat-form" onSubmit={onSubmit}>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={t('chat.inputPlaceholder')}
-          aria-label={t('chat.inputAria')}
-        />
-        <button type="submit" disabled={loading || !input.trim()} className="button primary">
-          {loading ? '…' : t('chat.sendBtn')}
-        </button>
-      </form>
+      <div className="oj-chat-composer">
+        <div className="oj-chat-chips">
+          {quickPrompts.map(({ label, question }) => (
+            <button
+              key={label}
+              type="button"
+              disabled={loading}
+              onClick={() => sendMessage(question)}
+              className="oj-chip"
+              title={question}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <form className="oj-chat-form" onSubmit={onSubmit}>
+          <textarea
+            rows={2}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }
+            }}
+            placeholder={t('chat.inputPlaceholder')}
+            aria-label={t('chat.inputAria')}
+          />
+          <Button type="submit" disabled={loading || !input.trim()}>
+            {t('chat.sendBtn')}
+          </Button>
+        </form>
+      </div>
     </div>
   )
 }

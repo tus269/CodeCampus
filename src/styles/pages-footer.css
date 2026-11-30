@@ -169,89 +169,191 @@
   overflow-x: auto;
 }
 
-/* AI Hint Assistant inside Judge */
-.oj-chat-box {
+/* NIBI in the judge workspace */
+.oj-chat-panel {
   display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 0.85rem 1.1rem;
-  gap: 0.65rem;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.oj-chat-box {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
 .oj-chat-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.78rem;
+  gap: 0.65rem;
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.oj-chat-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.oj-chat-avatar {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.oj-chat-title {
+  display: block;
+  font-size: 0.95rem;
+  line-height: 1.25;
 }
 
 .oj-chat-policy {
+  margin: 0.15rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.oj-chat-expand.button {
+  flex-shrink: 0;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.55rem;
+  font-size: 0.75rem;
+}
+
+.oj-chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.85rem 0.9rem;
+  background-color: var(--bg);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.oj-chat-messages:focus-visible {
+  outline-offset: -2px;
+}
+
+.oj-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 0 0 auto;
+  gap: 0.22rem;
+  max-width: min(100%, 40rem);
+}
+
+.oj-msg.user {
+  align-self: flex-end;
+  align-items: flex-end;
+  max-width: 88%;
+}
+
+.oj-msg-role {
   color: var(--text-muted);
   font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.oj-msg-bubble {
+  max-width: 100%;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background-color: var(--panel);
+  font-size: 0.9rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.oj-msg.user .oj-msg-bubble {
+  background-color: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+
+.oj-msg-loading {
+  color: var(--text-muted);
+}
+
+.oj-chat-composer {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem 0.75rem;
+  border-top: 1px solid var(--border);
+  background-color: var(--panel);
 }
 
 .oj-chat-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.3rem;
 }
 
 .oj-chip {
-  padding: 0.25rem 0.6rem;
+  padding: 0.24rem 0.55rem;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: 1rem;
   background-color: var(--bg);
-  font-size: 0.74rem;
-  color: var(--text-muted);
-}
-
-.oj-chip:hover {
-  border-color: var(--accent);
   color: var(--text);
+  font-size: 0.74rem;
+  line-height: 1.45;
+  cursor: pointer;
 }
 
-.oj-chat-messages {
-  flex: 1;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  max-height: 9rem;
+.oj-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
 }
 
-.oj-msg {
-  display: flex;
-  gap: 0.5rem;
-  font-size: 0.82rem;
-}
-
-.oj-msg-role {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--accent-text);
-  min-width: 2.5rem;
-}
-
-.oj-msg-bubble {
-  padding: 0.45rem 0.7rem;
-  background-color: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+.oj-chip:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .oj-chat-form {
   display: flex;
+  align-items: stretch;
   gap: 0.5rem;
 }
 
-.oj-chat-form input {
+.oj-chat-form textarea {
   flex: 1;
-  padding: 0.42rem 0.75rem;
+  min-width: 0;
+  min-height: 3rem;
+  max-height: 7rem;
+  padding: 0.45rem 0.65rem;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background-color: var(--editor-bg);
-  font-size: 0.82rem;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.oj-chat-form .button {
+  flex-shrink: 0;
+  min-width: 3.4rem;
 }
 
 /* Contests, Community, Leaderboard, Profile & Settings */

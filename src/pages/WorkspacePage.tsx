@@ -124,6 +124,7 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
   const [code, setCode] = useState(() => safeGet<string>(key, starter[language]))
   const [lastSubmittedCode, setLastSubmittedCode] = useState<string | null>(null)
   const [tab, setTab] = useState<'case' | 'result' | 'ai'>('case')
+  const [chatExpanded, setChatExpanded] = useState(false)
   const [running, setRunning] = useState(false)
   // A request that never produced a verdict (judge offline, rate limit, unsupported language,
   // network). Shown on its own so it is never mistaken for a Runtime Error in the user's code.
@@ -756,7 +757,10 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
         </div>
 
         {/* RIGHT COLUMN: Code Editor + Testcase + Judge Verdict */}
-        <section className="coding" aria-label={t('workspace.rightPaneAria')}>
+        <section
+          className={tab === 'ai' ? `coding coding--chat${chatExpanded ? ' coding--chat-expanded' : ''}` : 'coding'}
+          aria-label={t('workspace.rightPaneAria')}
+        >
           <div
             ref={editorPanelRef}
             className={`panel editor-panel ${isFullscreen ? 'editor-panel-fullscreen' : ''}`}
@@ -955,11 +959,13 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
                 </div>
               </div>
             ) : (
-              <div role="tabpanel" id="panel-ai" aria-labelledby="tab-ai" style={{ height: '100%' }}>
+              <div className="oj-chat-panel" role="tabpanel" id="panel-ai" aria-labelledby="tab-ai">
                 <ChatAssistant
                   problemId={problem.id}
                   problemTitle={problemTitle}
                   problemHint={detailHint}
+                  expanded={chatExpanded}
+                  onToggleExpanded={() => setChatExpanded((expanded) => !expanded)}
                 />
               </div>
             )}
