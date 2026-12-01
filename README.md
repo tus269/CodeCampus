@@ -17,7 +17,7 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
 
 - **Socratic AI Mentor (NIBI):**
   - Integrated directly into the coding workspace.
-  - Powered by Google Gemini via REST endpoints (`/api/chat`); the model is configurable with `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
+  - NIBI uses Ollama Cloud via `/api/chat`. Rule-based hints use the current question and problem when the provider is unavailable. Existing Gemini configurations still work when Ollama is unconfigured.
   - Configured with pedagogical system prompts to guide algorithmic thinking, explain edge cases, and analyze Big-O complexity without spoiling solutions.
   - Offline fallback hints when running without external API keys.
 
@@ -152,7 +152,9 @@ Available environment variables:
 | :--- | :--- | :--- |
 | `PORT` | `3001` | Port for the unified backend server and API endpoints |
 | `DB_PATH` | `./database/oj.sqlite` | Filepath for the SQLite database instance |
-| `GEMINI_API_KEY` | *(Optional)* | Google Gemini API key for live AI Mentor suggestions. If omitted, the platform uses intelligent contextual fallback hints. |
+| `OLLAMA_API_KEY` | *(Optional)* | Backend-only key for [Ollama Cloud](https://docs.ollama.com/api/authentication). Never configure it on the frontend. |
+| `OLLAMA_MODEL` | `gemma4:31b` | Model name for the Ollama Cloud chat API. |
+| `GEMINI_API_KEY` | *(Optional)* | Legacy AI Mentor provider when Ollama is unconfigured. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model id used by the AI Mentor |
 | `ALLOWED_ORIGINS` | prod: `https://codecampus.edu.vn` | Comma-separated CORS allowlist (`*` is ignored) |
 | `HSTS_MAX_AGE` | `300` | HSTS `max-age` in seconds |

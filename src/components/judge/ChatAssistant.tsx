@@ -6,22 +6,27 @@ import { ChatEntry } from '../../types'
 type ChatAssistantProps = {
   problemId: number
   problemTitle: string
-  problemHint?: string
+  visible: boolean
   expanded: boolean
   onToggleExpanded: () => void
+  onClose: () => void
 }
 
 export function ChatAssistant({
   problemId,
   problemTitle,
-  problemHint,
+  visible,
   expanded,
   onToggleExpanded,
+  onClose,
 }: ChatAssistantProps) {
   const { t, language } = useT()
   const [messages, setMessages] = useState<ChatEntry[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [hasError, setHasError] = useState(false)
+  const busy = loading || historyLoading
   const listRef = useRef<HTMLDivElement>(null)
 
   const quickPrompts = [
@@ -30,79 +35,27 @@ export function ChatAssistant({
     { label: t('chat.quickEdgeCases'), question: t('chat.prompt3') },
   ]
 
-  const buildSmartSocraticReply = (query: string, title: string, hint?: string): string => {
-    const q = query.toLowerCase()
-    const baseHint =
-      hint ||
-      (language === 'vi'
-        ? 'Hãy quan sát kỹ điều kiện đầu vào và tìm cách giảm số vòng lặp lồng nhau bằng bảng băm (Hash Map) hoặc Hai con trỏ (Two Pointers).'
-        : 'Examine the input constraints and consider reducing nested loops using a Hash Map or Two Pointers.')
-
-    if (
-      q.includes('cấu trúc') ||
-      q.includes('tối ưu') ||
-      q.includes('độ phức tạp') ||
-      q.includes('big-o') ||
-      q.includes('complexity') ||
-      q.includes('time') ||
-      q.includes('space')
-    ) {
-      return t('chat.socraticComplexity', { title, hint: baseHint })
-    }
-    if (
-      q.includes('biên') ||
-      q.includes('edge') ||
-      q.includes('sai') ||
-      q.includes('bug')
-    ) {
-      return t('chat.socraticEdgeCase', {
-        title,
-        constraints: '1 ≤ n ≤ 10⁵',
-        language: 'Python / C++ / JS',
-      })
-    }
-    return t('chat.socraticDefault', {
-      title,
-      tags: 'O(n)',
-      hint: baseHint,
-    })
-  }
-
   useEffect(() => {
-    let active = true
-    fetch(`/api/chat?problem_id=${problemId}`, { credentials: 'same-origin' })
-      .then((res) => (res.ok ? res.json() : { messages: [] }))
+    const controller = new AbortController()
+    fetch(`/api/chat?problem_id=${problemId}`, {
+      credentials: 'same-origin',
+      signal: controller.signal,
+    })
+      .then((response) => response.ok ? response.json() : null)
       .then((data) => {
-        if (!active) return
-        if (Array.isArray(data.messages) && data.messages.length > 0) {
-          setMessages(data.messages)
-        } else {
-          setMessages([
-            {
-              role: 'assistant',
-              content: t('chat.greeting', { title: problemTitle }),
-            },
-          ])
-        }
+        if (!controller.signal.aborted && Array.isArray(data?.messages)) setMessages(data.messages)
       })
-      .catch(() => {
-        if (!active) return
-        setMessages([
-          {
-            role: 'assistant',
-            content: t('chat.greeting', { title: problemTitle }),
-          },
-        ])
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setHistoryLoading(false)
       })
-    return () => {
-      active = false
-    }
-  }, [problemId, problemTitle, t])
+    return () => controller.abort()
+  }, [problemId])
 
   useEffect(() => {
     const list = listRef.current
     const latest = list?.lastElementChild
-    if (!list || !latest) return
+    if (!visible || !list || !latest) return
 
     // A reply taller than the transcript starts at its first line.
     const latestRect = latest.getBoundingClientRect()
@@ -112,49 +65,35 @@ export function ChatAssistant({
     } else {
       list.scrollTop = list.scrollHeight
     }
-  }, [messages, loading])
+  }, [messages, loading, visible])
 
   const sendMessage = async (textToSend: string) => {
     const trimmed = textToSend.trim()
-    if (!trimmed || loading) return
+    if (!trimmed || busy) return
 
-    const prevHistory = messages.slice(-8)
-    const demoReply = () => `${t('chat.demoLabel')}\n${buildSmartSocraticReply(trimmed, problemTitle, problemHint)}`
+    const history = messages.slice(-6).map(({ role, content }) => ({
+      role, content: content.slice(0, 500),
+    }))
     setMessages((prev) => [...prev, { role: 'user', content: trimmed }])
     setInput('')
+    setHasError(false)
     setLoading(true)
 
     try {
-      const res = await fetch('/api/chat', {
+      const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({
-          problem_id: problemId,
-          message: trimmed,
-          history: prevHistory,
-        }),
+        body: JSON.stringify({ problem_id: problemId, message: trimmed, history, language }),
       })
-      if (!res.ok) {
-        throw new Error('Offline mode')
-      }
-      const data = await res.json()
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: typeof data.reply === 'string' && data.reply ? data.reply : demoReply(),
-        },
-      ])
+      if (!response.ok) throw new Error('Chat request failed')
+      const data = await response.json()
+      if (typeof data.reply !== 'string' || !data.reply.trim()) throw new Error('Empty chat reply')
+      setMessages((prev) => [...prev, { role: 'assistant', content: data.reply }])
     } catch {
-      await new Promise((r) => setTimeout(r, 320))
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: demoReply(),
-        },
-      ])
+      setMessages((prev) => prev.slice(0, -1))
+      setInput((current) => current || trimmed)
+      setHasError(true)
     } finally {
       setLoading(false)
     }
@@ -175,18 +114,25 @@ export function ChatAssistant({
             <p className="oj-chat-policy">{t('chat.headerSub')}</p>
           </div>
         </div>
-        <Button
-          variant="secondary"
-          className="oj-chat-expand"
-          onClick={onToggleExpanded}
-        >
-          {!expanded && <Icon name="expand" />}
-          {t(expanded ? 'chat.collapse' : 'chat.expand')}
-        </Button>
+        <div className="oj-chat-actions">
+          <Button variant="ghost" className="oj-chat-expand" onClick={onToggleExpanded}>
+            {!expanded && <Icon name="expand" />}
+            {t(expanded ? 'chat.collapse' : 'chat.expand')}
+          </Button>
+          <Button variant="secondary" onClick={onClose}>
+            {t('chat.hide')}
+          </Button>
+        </div>
       </header>
 
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keep the scrollable transcript reachable by keyboard. */}
       <div className="oj-chat-messages" role="log" aria-label={t('chat.ariaLabel')} tabIndex={0} ref={listRef}>
+        {messages.length === 0 && (
+          <div className="oj-msg assistant">
+            <span className="oj-msg-role">NIBI</span>
+            <div className="oj-msg-bubble">{t('chat.greeting', { title: problemTitle })}</div>
+          </div>
+        )}
         {messages.map((m, i) => (
           <div key={m.id ?? i} className={`oj-msg ${m.role}`}>
             <span className="oj-msg-role">{m.role === 'user' ? t('chat.you') : 'NIBI'}</span>
@@ -207,7 +153,7 @@ export function ChatAssistant({
             <button
               key={label}
               type="button"
-              disabled={loading}
+              disabled={busy}
               onClick={() => sendMessage(question)}
               className="oj-chip"
               title={question}
@@ -219,6 +165,7 @@ export function ChatAssistant({
         <form className="oj-chat-form" onSubmit={onSubmit}>
           <textarea
             rows={2}
+            maxLength={1500}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(event) => {
@@ -230,10 +177,11 @@ export function ChatAssistant({
             placeholder={t('chat.inputPlaceholder')}
             aria-label={t('chat.inputAria')}
           />
-          <Button type="submit" disabled={loading || !input.trim()}>
+          <Button type="submit" disabled={busy || !input.trim()}>
             {t('chat.sendBtn')}
           </Button>
         </form>
+        {hasError && <p className="oj-chat-error" role="alert">{t('chat.requestError')}</p>}
       </div>
     </div>
   )

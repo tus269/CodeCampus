@@ -85,6 +85,7 @@ export const vi: Record<string, string> = {
   'common.skipToContent': 'Bỏ qua tới nội dung chính',
   'common.mascotAria': 'NIBI, người bạn đồng hành lập trình trên CodeCampus',
   'common.codeEditorAria': 'Trình soạn thảo mã nguồn',
+  'common.codeEditorKeys': 'Tab để thụt dòng, Shift+Tab để lùi dòng. Nhấn Escape rồi Tab để rời trình soạn thảo.',
   'common.realmBadge': 'VÙNG ĐẤT 0{index}',
   'common.errorBoundaryBadge': 'GIAO DIỆN PHỤC HỒI HỆ THỐNG',
   'common.errorBoundaryTitle': 'Đã xảy ra sự cố không mong muốn',
@@ -223,6 +224,7 @@ export const vi: Record<string, string> = {
   'workspace.backToProblems': '← Danh sách bài',
   'workspace.submissionsNav': 'Lịch sử nộp',
   'workspace.academicHintBtn': 'Gợi ý AI',
+  'workspace.chatResizerAria': 'Điều chỉnh chiều cao gợi ý AI',
   'workspace.judgingBtn': 'Đang chấm…',
   'workspace.mobileTabsAria': 'Chuyển chế độ làm bài',
   'workspace.mobileTabStatement': '📄 Đề bài',
@@ -290,13 +292,14 @@ export const vi: Record<string, string> = {
   'chat.headerTitle': 'NIBI Mentor',
   'chat.headerSub': 'Gợi ý từng bước cho bài này',
   'chat.you': 'Bạn',
-  'chat.demoLabel': '[Gợi ý mẫu ngoại tuyến]',
   'chat.thinking': 'Đang phân tích chiến thuật…',
   'chat.inputPlaceholder': 'Bạn đang vướng ở đâu?',
   'chat.inputAria': 'Nhập câu hỏi cho trợ lý AI',
   'chat.sendBtn': 'Gửi',
   'chat.expand': 'Mở rộng',
   'chat.collapse': 'Thu gọn',
+  'chat.hide': 'Ẩn',
+  'chat.requestError': 'Chưa gửi được câu hỏi. Bạn có thể gửi lại.',
   'chat.quickApproach': 'Hướng giải',
   'chat.quickComplexity': 'Độ phức tạp',
   'chat.quickEdgeCases': 'Trường hợp biên',
@@ -305,12 +308,6 @@ export const vi: Record<string, string> = {
   'chat.prompt3': 'Các trường hợp biên (edge cases) dễ sai là gì?',
   'chat.greeting':
     'Xin chào! Mình là trợ lý sư phạm AI cho bài tập "{title}". Bạn đang phân vân về ý tưởng thuật toán, cấu trúc dữ liệu hay cách xử lý trường hợp biên? Mình sẽ gợi ý từng bước để bạn tự hoàn thiện lời giải nhé.',
-  'chat.socraticComplexity':
-    'Về độ phức tạp của "{title}":\n• Nếu dùng hai vòng lặp lồng nhau (Brute Force), thời gian thường là O(n²) — dễ bị Time Limit Exceeded khi dữ liệu lớn.\n• Gợi ý: "{hint}"\n• Theo bạn, nếu lưu trạng thái đã duyệt vào cấu trúc tra cứu O(1) hoặc thu hẹp cửa sổ hai con trỏ, độ phức tạp bộ nhớ sẽ đánh đổi như thế nào?',
-  'chat.socraticEdgeCase':
-    'Các trường hợp biên (Edge Cases) bạn nên tự kiểm tra cho "{title}":\n1. Kích thước đầu vào nhỏ nhất (mảng 1 phần tử, chuỗi rỗng hoặc giá trị = 0).\n2. Tất cả phần tử đều âm hoặc đều trùng lặp.\n3. Ràng buộc bài toán: {constraints}.\nMã nguồn {language} hiện tại của bạn đã xử lý trường hợp đầu tiên trước khi vào vòng lặp chính chưa?',
-  'chat.socraticDefault':
-    'Gợi ý chiến thuật cho "{title}" ({tags}):\n• Tư duy cốt lõi: {hint}\n• Thay vì viết toàn bộ lời giải ngay, bạn hãy thử trả lời: ở mỗi bước lặp i, thông tin quan trọng nhất bạn cần giữ lại từ các phần tử trước đó là gì?',
 
   // Submissions Page
   'submissions.title': 'Lịch sử nộp bài',

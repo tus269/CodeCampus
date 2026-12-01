@@ -85,6 +85,7 @@ export const en: Record<string, string> = {
   'common.skipToContent': 'Skip to main content',
   'common.mascotAria': 'NIBI, the CodeCampus coding companion',
   'common.codeEditorAria': 'Code editor',
+  'common.codeEditorKeys': 'Press Tab to indent or Shift+Tab to outdent. Press Escape then Tab to leave the editor.',
   'common.realmBadge': 'REALM 0{index}',
   'common.errorBoundaryBadge': 'SYSTEM RECOVERY INTERFACE · ERROR CAUGHT',
   'common.errorBoundaryTitle': 'An unexpected error occurred',
@@ -223,6 +224,7 @@ export const en: Record<string, string> = {
   'workspace.backToProblems': '← Problem Set',
   'workspace.submissionsNav': 'Submissions',
   'workspace.academicHintBtn': 'Academic Hint',
+  'workspace.chatResizerAria': 'Resize Academic Hint height',
   'workspace.judgingBtn': 'Judging…',
   'workspace.mobileTabsAria': 'Switch workspace view mode',
   'workspace.mobileTabStatement': '📄 Statement',
@@ -290,13 +292,14 @@ export const en: Record<string, string> = {
   'chat.headerTitle': 'NIBI Mentor',
   'chat.headerSub': 'Step-by-step hints for this problem',
   'chat.you': 'You',
-  'chat.demoLabel': '[Offline demo hint]',
   'chat.thinking': 'Analyzing algorithmic strategy…',
   'chat.inputPlaceholder': 'Where are you stuck?',
   'chat.inputAria': 'Enter question for AI mentor',
   'chat.sendBtn': 'Send',
   'chat.expand': 'Expand',
   'chat.collapse': 'Collapse',
+  'chat.hide': 'Hide',
+  'chat.requestError': 'The question could not be sent. You can try again.',
   'chat.quickApproach': 'Approach',
   'chat.quickComplexity': 'Complexity',
   'chat.quickEdgeCases': 'Edge cases',
@@ -305,12 +308,6 @@ export const en: Record<string, string> = {
   'chat.prompt3': 'What tricky edge cases should I check?',
   'chat.greeting':
     'Hello! I am your Socratic AI Mentor for "{title}". Are you exploring the core algorithm, data structures, or edge cases? Ask me anything and I will guide you step by step.',
-  'chat.socraticComplexity':
-    'Regarding complexity for "{title}":\n• A nested-loop Brute Force approach typically runs in O(n²), which risks Time Limit Exceeded on large inputs.\n• Hint: "{hint}"\n• If you cache seen states in an O(1) lookup table or maintain a two-pointer window, how would your space-time tradeoff change?',
-  'chat.socraticEdgeCase':
-    'Key Edge Cases to verify for "{title}":\n1. Minimal input size (single-element array, empty string, or zero values).\n2. All negative numbers or duplicate elements.\n3. Problem constraints: {constraints}.\nDoes your current {language} code handle the base case before entering the main loop?',
-  'chat.socraticDefault':
-    'Strategic hint for "{title}" ({tags}):\n• Core intuition: {hint}\n• Instead of writing the full solution at once, ask yourself: at each iteration i, what invariant or summary from previous elements do you need to preserve?',
 
   // Submissions Page
   'submissions.title': 'Submission History',

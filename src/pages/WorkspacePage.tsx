@@ -57,6 +57,11 @@ type ProblemStatement = {
   samples: { args: unknown[]; expected: unknown }[]
 }
 
+type BottomTab = 'case' | 'result' | 'ai'
+const CHAT_MIN = 35
+const CHAT_MAX = 75
+const clampChatRatio = (ratio: number) => Math.min(CHAT_MAX, Math.max(CHAT_MIN, ratio))
+
 export function WorkspacePage({ slug }: { slug: string }) {
   const problem = problems.find((p) => p.slug === slug)
   return problem ? <ProblemWorkspace key={slug} problem={problem} /> : <NotFoundPage />
@@ -123,8 +128,13 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
   const key = `codionl:${userScope}:${problem.slug}:${language}`
   const [code, setCode] = useState(() => safeGet<string>(key, starter[language]))
   const [lastSubmittedCode, setLastSubmittedCode] = useState<string | null>(null)
-  const [tab, setTab] = useState<'case' | 'result' | 'ai'>('case')
+  const [tab, setTab] = useState<BottomTab | 'closed'>('case')
+  const [chatOpened, setChatOpened] = useState(false)
   const [chatExpanded, setChatExpanded] = useState(false)
+  const [chatRatio, setChatRatio] = useState(() =>
+    clampChatRatio(Number(safeGet<number>('workspace_chat_ratio', 45)) || 45)
+  )
+  const chatDrag = useRef<{ y: number; ratio: number } | null>(null)
   const [running, setRunning] = useState(false)
   // A request that never produced a verdict (judge offline, rate limit, unsupported language,
   // network). Shown on its own so it is never mistaken for a Runtime Error in the user's code.
@@ -160,6 +170,35 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
   useEffect(() => {
     safeSet('workspace_split_ratio', splitRatio)
   }, [splitRatio])
+
+  useEffect(() => {
+    safeSet('workspace_chat_ratio', chatRatio)
+  }, [chatRatio])
+
+  const selectBottomTab = (next: BottomTab) => {
+    if (next === 'ai') {
+      setChatOpened(true)
+      setMobileTab('result')
+    }
+    setTab(next)
+  }
+
+  const closeChat = () => {
+    setTab('closed')
+    setChatExpanded(false)
+    setMobileTab('code')
+    document.getElementById('workspace-chat-toggle')?.focus()
+  }
+
+  const handleChatResizeKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    setChatRatio((ratio) => {
+      if (event.key === 'Home') return CHAT_MIN
+      if (event.key === 'End') return CHAT_MAX
+      return clampChatRatio(ratio + (event.key === 'ArrowUp' ? 5 : -5))
+    })
+  }
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -436,18 +475,18 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
     }
   }
 
-  const handleRightTabKeyDown = (e: React.KeyboardEvent, currentTab: 'case' | 'result' | 'ai') => {
-    const tabs: ('case' | 'result' | 'ai')[] = ['case', 'result', 'ai']
+  const handleRightTabKeyDown = (e: React.KeyboardEvent, currentTab: BottomTab) => {
+    const tabs: BottomTab[] = ['case', 'result', 'ai']
     const idx = tabs.indexOf(currentTab)
     if (e.key === 'ArrowRight') {
       e.preventDefault()
       const next = tabs[(idx + 1) % tabs.length]
-      setTab(next)
+      selectBottomTab(next)
       document.getElementById(`tab-${next}`)?.focus()
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault()
       const prev = tabs[(idx - 1 + tabs.length) % tabs.length]
-      setTab(prev)
+      selectBottomTab(prev)
       document.getElementById(`tab-${prev}`)?.focus()
     }
   }
@@ -476,10 +515,16 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
 
         <div className="work-actions">
           <Button
+            id="workspace-chat-toggle"
             variant="ghost"
+            aria-expanded={tab === 'ai' && mobileTab === 'result'}
+            aria-controls="panel-ai"
             onClick={() => {
-              setTab('ai')
-              setMobileTab('result')
+              if (tab === 'ai' && mobileTab === 'result') {
+                closeChat()
+                return
+              }
+              selectBottomTab('ai')
             }}
           >
             {t('workspace.academicHintBtn')}
@@ -554,7 +599,10 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
           aria-selected={mobileTab === 'result'}
           aria-controls="panel-case"
           className={mobileTab === 'result' ? 'active' : ''}
-          onClick={() => setMobileTab('result')}
+          onClick={() => {
+            if (tab === 'closed') setTab('case')
+            setMobileTab('result')
+          }}
         >
           {t('workspace.mobileTabResult')}{' '}
           {lastVerdict ? `(${lastVerdict.verdict === 'Accepted' ? '✓' : '●'})` : ''}
@@ -758,7 +806,9 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
 
         {/* RIGHT COLUMN: Code Editor + Testcase + Judge Verdict */}
         <section
-          className={tab === 'ai' ? `coding coding--chat${chatExpanded ? ' coding--chat-expanded' : ''}` : 'coding'}
+          className={tab === 'ai' ? `coding coding--chat${chatExpanded ? ' coding--chat-expanded' : ''}` :
+            tab === 'closed' ? 'coding coding--tools-collapsed' : 'coding'}
+          style={{ ['--chat-size' as string]: `${chatRatio}%` }}
           aria-label={t('workspace.rightPaneAria')}
         >
           <div
@@ -825,7 +875,7 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
               </div>
             </div>
 
-            <CodeEditor code={code} onChange={setCode} fontSize={fontSize} />
+            <CodeEditor code={code} onChange={setCode} fontSize={fontSize} indentSize={language === 'JavaScript' ? 2 : 4} />
 
             <div className="editor-status">
               <span>
@@ -843,6 +893,35 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
             </div>
           </div>
 
+          {tab === 'ai' && !chatExpanded && (
+            <div
+              className="workspace-resizer workspace-chat-resizer"
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label={t('workspace.chatResizerAria')}
+              aria-controls="panel-ai"
+              aria-valuemin={CHAT_MIN}
+              aria-valuemax={CHAT_MAX}
+              aria-valuenow={Math.round(chatRatio)}
+              tabIndex={0}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return
+                event.currentTarget.setPointerCapture(event.pointerId)
+                chatDrag.current = { y: event.clientY, ratio: chatRatio }
+              }}
+              onPointerMove={(event) => {
+                const drag = chatDrag.current
+                const height = event.currentTarget.parentElement?.clientHeight
+                if (!drag || !height || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+                setChatRatio(clampChatRatio(drag.ratio + ((drag.y - event.clientY) / height) * 100))
+              }}
+              onLostPointerCapture={() => { chatDrag.current = null }}
+              onKeyDown={handleChatResizeKey}
+            >
+              <div className="resizer-handle-line" aria-hidden="true" />
+            </div>
+          )}
+
           <div className="panel tests">
             <div className="panel-tabs" role="tablist" aria-label={t('workspace.bottomTabsAria')}>
               <button
@@ -851,7 +930,7 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
                 id="tab-case"
                 aria-selected={tab === 'case'}
                 aria-controls="panel-case"
-                tabIndex={tab === 'case' ? 0 : -1}
+                tabIndex={tab === 'case' || tab === 'closed' ? 0 : -1}
                 className={tab === 'case' ? 'active' : ''}
                 onClick={() => setTab('case')}
                 onKeyDown={(e) => handleRightTabKeyDown(e, 'case')}
@@ -879,7 +958,7 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
                 aria-controls="panel-ai"
                 tabIndex={tab === 'ai' ? 0 : -1}
                 className={tab === 'ai' ? 'active' : ''}
-                onClick={() => setTab('ai')}
+                onClick={() => selectBottomTab('ai')}
                 onKeyDown={(e) => handleRightTabKeyDown(e, 'ai')}
               >
                 {t('workspace.tabAiHint')}
@@ -958,17 +1037,19 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
                   )}
                 </div>
               </div>
-            ) : (
-              <div className="oj-chat-panel" role="tabpanel" id="panel-ai" aria-labelledby="tab-ai">
+            ) : null}
+            <div className="oj-chat-panel" role="tabpanel" id="panel-ai" aria-labelledby="tab-ai" hidden={tab !== 'ai'}>
+              {chatOpened && (
                 <ChatAssistant
                   problemId={problem.id}
                   problemTitle={problemTitle}
-                  problemHint={detailHint}
+                  visible={tab === 'ai' && mobileTab === 'result'}
                   expanded={chatExpanded}
                   onToggleExpanded={() => setChatExpanded((expanded) => !expanded)}
+                  onClose={closeChat}
                 />
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </section>
       </div>

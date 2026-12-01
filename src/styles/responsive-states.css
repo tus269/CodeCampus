@@ -50,13 +50,26 @@
   }
 
   .workgrid .coding--chat .editor-panel {
-    flex: 0 1 34%;
+    flex: 1 1 0;
     min-width: 0;
   }
 
   .workgrid .coding--chat .tests {
-    flex: 1;
+    flex: 0 0 clamp(35%, max(15rem, var(--chat-size, 45%)), 75%);
     min-width: 0;
+  }
+
+  .workgrid .coding--chat {
+    gap: 0;
+  }
+
+  .workgrid .coding--chat-expanded .tests,
+  .workgrid .coding--tools-collapsed .editor-panel {
+    flex: 1 1 0;
+  }
+
+  .workgrid .coding--tools-collapsed .tests {
+    flex: 0 0 auto;
   }
 
   .workgrid .coding--chat-expanded .editor-panel {
@@ -981,6 +994,18 @@
 .workspace-resizer.is-dragging .resizer-handle-line {
   background-color: var(--accent);
   height: 4.5rem;
+}
+
+.workspace-chat-resizer.workspace-resizer {
+  flex: 0 0 14px;
+  width: 100%;
+  cursor: row-resize;
+}
+
+.workspace-chat-resizer .resizer-handle-line,
+.workspace-chat-resizer:hover .resizer-handle-line {
+  width: 3rem;
+  height: 3px;
 }
 
 @media (max-width: 899px) {
