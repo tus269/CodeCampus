@@ -155,7 +155,7 @@ Available environment variables:
 | `OLLAMA_API_KEY` | *(Optional)* | Backend-only key for [Ollama Cloud](https://docs.ollama.com/api/authentication). Never configure it on the frontend. |
 | `OLLAMA_MODEL` | `gemma4:31b` | Model name for the Ollama Cloud chat API. |
 | `GEMINI_API_KEY` | *(Optional)* | Backend-only key for Gemini, the preferred provider when configured. |
-| `GEMINI_MODEL` | `gemini-3.8-flash` | Gemini model id used by the AI Mentor |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model id used by the AI Mentor |
 | `ALLOWED_ORIGINS` | prod: `https://codecampus.edu.vn` | Comma-separated CORS allowlist (`*` is ignored) |
 | `HSTS_MAX_AGE` | `300` | HSTS `max-age` in seconds |
 | `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Judge0 endpoint for isolated grading. **Required in production** unless `ALLOW_UNSAFE_LOCAL_JUDGE=true` |

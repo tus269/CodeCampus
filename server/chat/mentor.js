@@ -185,7 +185,7 @@ export async function requestMentorReply(config, { problem, question, history, l
   ].join('\n')
   const messages = [...history, { role: 'user', content: question }]
   const ollama = provider === 'ollama'
-  const geminiModels = config.geminiModel === 'gemini-3.8-flash'
+  const geminiModels = config.geminiModel === 'gemini-3.5-flash'
     ? [config.geminiModel, 'gemini-3.5-flash-lite'] : [config.geminiModel]
   const credentials = ollama ? { Authorization: `Bearer ${ollamaKey}` } : { 'x-goog-api-key': geminiKey }
   const payload = ollama ? {
@@ -216,7 +216,13 @@ export async function requestMentorReply(config, { problem, question, history, l
         body: JSON.stringify(payload),
       })
       if (!response.ok) {
-        console.warn(`[NIBI] ${provider} (${model}) returned HTTP ${response.status}`)
+        const failure = await response.json().catch(() => null)
+        const reason = failure?.error?.details?.find((detail) => typeof detail?.reason === 'string')?.reason
+          || failure?.error?.status
+        const locationBlocked = typeof failure?.error?.message === 'string' &&
+          /location is not supported/i.test(failure.error.message)
+        const code = locationBlocked ? 'LOCATION_NOT_SUPPORTED' : /^[A-Z_]{1,50}$/.test(reason) ? reason : ''
+        console.warn(`[NIBI] ${provider} (${model}) returned HTTP ${response.status}${code ? ` (${code})` : ''}`)
         if (!ollama && (response.status === 400 || response.status === 429 || response.status >= 500)) continue
         return null
       }

@@ -146,6 +146,7 @@ describe('NIBI mentor', () => {
 
   it('uses Gemini Flash-Lite when the primary Flash model is temporarily unavailable', async () => {
     vi.stubEnv('GEMINI_API_KEY', 'mock-gemini-token')
+    vi.stubEnv('GEMINI_MODEL', 'gemini-3.5-flash')
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const fetchMock = vi.fn(async () =>
       Response.json({ candidates: [{ content: { parts: [{ text: 'Compare the two bounds.' }] } }] })
