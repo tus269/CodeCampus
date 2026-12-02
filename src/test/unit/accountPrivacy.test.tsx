@@ -10,6 +10,11 @@ import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 import { createApiMiddleware, createRequestHandler } from '../../../server/index.js'
 import { useAuth } from '../../hooks/useAuth'
 
+vi.mock('../../../server/chat/mentor.js', async (importOriginal) => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  requestMentorReply: async () => ({ source: 'gemini', reply: 'A sample model hint.' }),
+}))
+
 describe('Privacy: no PII in localStorage, data export & account deletion', () => {
   let tmpDir: string
   let dbPath: string

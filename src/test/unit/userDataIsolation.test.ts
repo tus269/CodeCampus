@@ -3,11 +3,16 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { createApiMiddleware, createRequestHandler } from '../../../server/index.js'
+
+vi.mock('../../../server/chat/mentor.js', async (importOriginal) => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  requestMentorReply: async () => ({ source: 'gemini', reply: 'A sample model hint.' }),
+}))
 
 describe('Per-user chat & submission access control', () => {
   let tmpDir: string

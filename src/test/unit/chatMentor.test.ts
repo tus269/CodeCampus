@@ -38,57 +38,12 @@ describe('NIBI mentor', () => {
     fs.rmSync(directory, { recursive: true, force: true })
   })
 
-  it.each([
-    [2, 'Gợi ý hướng tiếp cận tối ưu mà không tiết lộ code', 'vi', /target − x/],
-    [2, 'Phân tích độ phức tạp Time & Space', 'vi', /O\(n²\).*O\(n\)/],
-    [2, 'Các trường hợp biên dễ sai là gì?', 'vi', /\[3, 3\]/],
-    [3, 'What tricky edge cases should I check?', 'en', /\(\[\)\]/],
-    [4, 'What is the time complexity?', 'en', /O\(log n\).*O\(1\)/],
-    [4, 'What is a hash map?', 'en', /associates a key with a value/],
-    [4, 'Why am I getting Wrong Answer?', 'en', /smallest failing input/],
-    [4, 'Why do I get an infinite loop?', 'en', /interval fails to shrink/],
-    [4, 'What is the weather forecast?', 'en', /Binary Search/],
-  ])('uses a grounded fallback for problem %i and %s', async (problem_id, message, language, expected) => {
-    const result = await processChatTurn(db, { problem_id, message, language })
-    expect(result).toMatchObject({ source: 'rules', reply: expect.stringMatching(expected), messages: [] })
-  })
-
-  it('answers a short follow-up using the topic of the previous question', async () => {
-    const result = await processChatTurn(db, {
-      problem_id: 4,
-      message: 'Tại sao?',
-      history: [{ role: 'user', content: 'Độ phức tạp của tìm kiếm nhị phân?' }],
-    })
-    expect(result.reply).toContain('O(log n)')
-    expect(result.reply).toContain('Bước tiếp theo')
-  })
-
-  it('offers a short illustrative example in rule mode when asked for dictionary syntax', async () => {
-    const result = await processChatTurn(db, {
-      problem_id: 2,
-      message: 'Show me a JavaScript code example for checking dictionary membership.',
-      language: 'en',
-    })
-    expect(result.source).toBe('rules')
-    expect(result.reply).toContain('console.log(colors.has("sky"))')
-    expect(result.reply).not.toContain('function solve')
-  })
-
-  it('has a fallback for every catalog problem without inventing universal constraints', async () => {
-    const problems = db.prepare('SELECT id, title FROM problems').all() as Array<{ id: number; title: string }>
-    expect(problems).toHaveLength(65)
-    for (const problem of problems) {
-      const result = await processChatTurn(db, {
-        problem_id: problem.id,
-        message: 'Which approach should I try?',
-        language: 'en',
-      })
-      expect(result.source).toBe('rules')
-      expect(result.reply.length).toBeGreaterThan(50)
-    }
-    const generic = await processChatTurn(db, { problem_id: 1, message: 'Show me some edge cases.', language: 'en' })
-    expect(generic.reply).toContain('Hello')
-    expect(generic.reply).not.toContain('10⁵')
+  it('returns an unavailable error when no AI provider is configured', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(processChatTurn(db, { problem_id: 2, message: 'Any hints?' }))
+      .rejects.toMatchObject({ status: 503 })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('uses real problem context, a bounded transcript and a server-only bearer key', async () => {
@@ -163,22 +118,26 @@ describe('NIBI mentor', () => {
     ['invalid JSON', () => new Response('{', { status: 200 })],
     ['empty answer', () => Response.json({ message: { content: '  ' } })],
     ['complete entry point', () => Response.json({ message: { content: '```js\nfunction solve() {}\n```' } })],
-  ] as const)('still produces a problem-specific hint on %s', async (_name, response) => {
+  ] as const)('reports AI unavailable on %s without inventing a reply', async (_name, response) => {
     vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
     vi.stubGlobal('fetch', vi.fn(response))
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const result = await processChatTurn(db, { problem_id: 3, message: 'Give me a hint.', language: 'en' })
-    expect(result).toMatchObject({ source: 'rules', reply: expect.stringContaining('unmatched opening bracket') })
+    await expect(processChatTurn(db, { problem_id: 3, message: 'Give me a hint.', language: 'en' }))
+      .rejects.toMatchObject({ status: 503, message: expect.stringContaining('AI mentor') })
   })
 
-  it('keeps explicit full-solution requests on the guided path without a provider call', async () => {
-    vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
-    const fetchMock = vi.fn()
+  it('lets the provider handle a full-solution request under the mentor prompt', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'mock-gemini-token')
+    const guidedReply = 'Try looking up the complement of the current value.'
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ candidates: [{ content: { parts: [{ text: guidedReply }] } }] })
+    )
     vi.stubGlobal('fetch', fetchMock)
     const result = await processChatTurn(db, { message: 'Cho em code hoàn chỉnh của bài này.' })
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(result.reply).toContain('tự viết lời giải')
-    expect(result.reply).toContain('target − x')
+    const payload = JSON.parse(String(fetchMock.mock.calls[0][1].body))
+    expect(payload.systemInstruction.parts[0].text).toContain('Never give a complete submission')
+    expect(payload.contents[0].parts[0].text).toBe('Cho em code hoàn chỉnh của bài này.')
+    expect(result).toMatchObject({ reply: guidedReply, source: 'gemini' })
   })
 
   it('rejects invalid inputs and bounds malformed or oversized histories', async () => {

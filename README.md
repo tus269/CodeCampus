@@ -17,7 +17,7 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
 
 - **Socratic AI Mentor (NIBI):**
   - Integrated directly into the coding workspace.
-  - NIBI uses Gemini or Ollama Cloud via `/api/chat`, with Gemini preferred when configured. It can share short code examples and uses rule-based hints when the configured provider is unavailable.
+  - NIBI uses Gemini or Ollama Cloud via `/api/chat`, with Gemini preferred when configured. The configured model can share short code examples. The API returns a temporary-unavailable error if no model can answer.
   - Configured with pedagogical system prompts to guide algorithmic thinking, explain edge cases, and analyze Big-O complexity without spoiling solutions.
   - Offline fallback hints when running without external API keys.
 

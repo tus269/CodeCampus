@@ -40,6 +40,9 @@ test('JavaScript uses two spaces and outdent handles pasted tabs', async ({ page
 })
 
 test('Academic Hint can be resized, hidden, reopened, and keeps its transcript and size', async ({ page }) => {
+  await page.route('**/api/chat*', (route) =>
+    route.fulfill({ json: route.request().method() === 'GET' ? { messages: [] } : { reply: 'Try [3, 3].' } })
+  )
   await page.setViewportSize({ width: 1366, height: 900 })
   await page.goto('/problems/two-sum')
   const toggle = page.getByRole('button', { name: openHint })

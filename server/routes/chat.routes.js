@@ -1,7 +1,7 @@
 // File: server/routes/chat.routes.js
 // Endpoint: GET /api/chat?problem_id=... & POST /api/chat
 import { getEnvConfig } from '../config/env.js'
-import { buildRuleReply, requestMentorReply, sanitizeHistory } from '../chat/mentor.js'
+import { requestMentorReply, sanitizeHistory } from '../chat/mentor.js'
 import { createRateLimiter, getClientIp, readJsonBody, sendError, sendJson } from '../utils/http.js'
 import { getSessionUser } from './auth.routes.js'
 
@@ -31,7 +31,7 @@ export async function processChatTurn(db, body, { userId = null } = {}) {
   }
 
   const problem = db.prepare(
-    'SELECT slug, title, description, input_description, output_description, constraints_text, difficulty, tags FROM problems WHERE id = ?'
+    'SELECT title, description, input_description, output_description, constraints_text, difficulty FROM problems WHERE id = ?'
   ).get(pid)
   if (!problem) {
     throw Object.assign(new Error('Không tìm thấy bài tập.'), { status: 404 })
@@ -43,10 +43,13 @@ export async function processChatTurn(db, body, { userId = null } = {}) {
     history: sanitizeHistory(userId ? getChatHistory(db, pid, userId) : history),
     language: language === 'en' ? 'en' : 'vi',
   }
-  const { hint, constrained } = buildRuleReply(context)
-  const live = constrained ? null : await requestMentorReply(getEnvConfig(), context)
-  const label = context.language === 'vi' ? 'Gợi ý theo quy tắc' : 'Rule-based hint'
-  const result = live ?? { reply: `[${label}]\n${hint}`, source: 'rules' }
+  const result = await requestMentorReply(getEnvConfig(), context)
+  if (!result) {
+    const message = context.language === 'vi'
+      ? 'Trợ lý AI tạm thời chưa thể trả lời. Vui lòng thử lại sau.'
+      : 'The AI mentor is temporarily unavailable. Please try again later.'
+    throw Object.assign(new Error(message), { status: 503 })
+  }
 
   if (userId) {
     db.prepare(
