@@ -82,7 +82,6 @@ describe('NIBI mentor', () => {
 
   it('uses real problem context, a bounded transcript and a server-only bearer key', async () => {
     vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
-    vi.stubEnv('GEMINI_API_KEY', 'mock-legacy-gemini-token')
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
       expect(init.signal).toBeInstanceOf(AbortSignal)
       return new Response(JSON.stringify({ message: { role: 'assistant', content: 'Check whether the remaining interval shrinks.' } }))
@@ -118,18 +117,20 @@ describe('NIBI mentor', () => {
     expect(result).toEqual({ reply: 'Check whether the remaining interval shrinks.', source: 'ollama', messages: [] })
   })
 
-  it('retains the configured Gemini provider when Ollama has no key', async () => {
+  it('prefers Gemini when both providers are configured and accepts an incomplete code example', async () => {
     vi.stubEnv('GEMINI_API_KEY', 'mock-legacy-gemini-token')
+    vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
     vi.stubEnv('GEMINI_MODEL', 'fake-compat-model')
+    const example = 'Try checking membership:\n```python\nif key in seen:\n    print(key)\n```'
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
-      Response.json({ candidates: [{ content: { parts: [{ text: 'Track the complement.' }] } }] })
+      Response.json({ candidates: [{ content: { parts: [{ text: example }] } }] })
     )
     vi.stubGlobal('fetch', fetchMock)
-    const result = await processChatTurn(db, { problem_id: 2, message: 'Give me a hint.' })
+    const result = await processChatTurn(db, { problem_id: 2, message: 'Show me the code example for dictionary membership.' })
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toMatch(/\/models\/fake-compat-model:generateContent$/)
     expect(new Headers(init.headers).get('x-goog-api-key')).toBe('mock-legacy-gemini-token')
-    expect(result).toMatchObject({ reply: 'Track the complement.', source: 'gemini' })
+    expect(result).toMatchObject({ reply: example, source: 'gemini' })
   })
 
   it.each([
@@ -137,7 +138,7 @@ describe('NIBI mentor', () => {
     ['provider latency', () => { throw new DOMException('Timed out', 'TimeoutError') }],
     ['invalid JSON', () => new Response('{', { status: 200 })],
     ['empty answer', () => Response.json({ message: { content: '  ' } })],
-    ['fenced code', () => Response.json({ message: { content: '```js\nfunction solve() {}\n```' } })],
+    ['complete entry point', () => Response.json({ message: { content: '```js\nfunction solve() {}\n```' } })],
   ] as const)('still produces a problem-specific hint on %s', async (_name, response) => {
     vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
     vi.stubGlobal('fetch', vi.fn(response))
