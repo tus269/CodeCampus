@@ -63,6 +63,17 @@ describe('NIBI mentor', () => {
     expect(result.reply).toContain('Bước tiếp theo')
   })
 
+  it('offers a short illustrative example in rule mode when asked for dictionary syntax', async () => {
+    const result = await processChatTurn(db, {
+      problem_id: 2,
+      message: 'Show me a JavaScript code example for checking dictionary membership.',
+      language: 'en',
+    })
+    expect(result.source).toBe('rules')
+    expect(result.reply).toContain('console.log(colors.has("sky"))')
+    expect(result.reply).not.toContain('function solve')
+  })
+
   it('has a fallback for every catalog problem without inventing universal constraints', async () => {
     const problems = db.prepare('SELECT id, title FROM problems').all() as Array<{ id: number; title: string }>
     expect(problems).toHaveLength(65)
@@ -131,6 +142,18 @@ describe('NIBI mentor', () => {
     expect(url).toMatch(/\/models\/fake-compat-model:generateContent$/)
     expect(new Headers(init.headers).get('x-goog-api-key')).toBe('mock-legacy-gemini-token')
     expect(result).toMatchObject({ reply: example, source: 'gemini' })
+  })
+
+  it('uses Gemini Flash-Lite when the primary Flash model is temporarily unavailable', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'mock-gemini-token')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetchMock = vi.fn(async () =>
+      Response.json({ candidates: [{ content: { parts: [{ text: 'Compare the two bounds.' }] } }] })
+    ).mockResolvedValueOnce(new Response(null, { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const result = await processChatTurn(db, { problem_id: 4, message: 'Give me a hint.' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(result).toMatchObject({ source: 'gemini', model: 'gemini-3.5-flash-lite' })
   })
 
   it.each([

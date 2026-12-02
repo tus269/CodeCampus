@@ -154,7 +154,18 @@ export function buildRuleReply({ problem, question, history, language }) {
     hint = vi ? `${hint}\nBước tiếp theo: làm tay một ví dụ nhỏ, ghi từng trạng thái rồi so với dự đoán của bạn.`
       : `${hint}\nNext, trace a small example and compare the intermediate states with your prediction.`
   }
-  return { hint, constrained: ['solution', 'unrelated'].includes(directIntent) }
+  const constrained = ['solution', 'unrelated'].includes(directIntent)
+  const query = normalized(question)
+  const wantsExample = /\b(?:code (?:example|sample|mau)|example (?:of )?code|snippet|vi du code|doan ma)\b/.test(query)
+  if (!constrained && wantsExample && /\b(?:dictionary|dict|hash ?map|bang bam|tu dien)\b/.test(query)) {
+    const javascript = /\b(?:javascript|js)\b/.test(query)
+    const sample = javascript
+      ? 'const colors = new Map([["sky", "blue"]]);\nconsole.log(colors.has("sky"));'
+      : 'colors = {"sky": "blue"}\nprint("sky" in colors)'
+    hint += vi ? '\nVí dụ kiểm tra một khóa trên dữ liệu mẫu:' : '\nHere is membership checking with toy data:'
+    hint += `\n\`\`\`${javascript ? 'javascript' : 'python'}\n${sample}\n\`\`\``
+  }
+  return { hint, constrained }
 }
 
 export async function requestMentorReply(config, { problem, question, history, language }) {
@@ -174,8 +185,8 @@ export async function requestMentorReply(config, { problem, question, history, l
   ].join('\n')
   const messages = [...history, { role: 'user', content: question }]
   const ollama = provider === 'ollama'
-  const url = ollama ? OLLAMA_CHAT_URL
-    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiModel)}:generateContent`
+  const geminiModels = config.geminiModel === 'gemini-3.8-flash'
+    ? [config.geminiModel, 'gemini-3.5-flash-lite'] : [config.geminiModel]
   const credentials = ollama ? { Authorization: `Bearer ${ollamaKey}` } : { 'x-goog-api-key': geminiKey }
   const payload = ollama ? {
     model: config.ollamaModel,
@@ -189,34 +200,39 @@ export async function requestMentorReply(config, { problem, question, history, l
       role: role === 'assistant' ? 'model' : 'user', parts: [{ text: content }],
     })),
     generationConfig: {
-      temperature: 0.25,
       maxOutputTokens: 650,
-      ...(config.geminiModel === 'gemini-3.8-flash' ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
     },
   }
 
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...credentials },
-      signal: AbortSignal.timeout(16_000),
-      body: JSON.stringify(payload),
-    })
-    if (!response.ok) {
-      console.warn(`[NIBI] ${provider} returned HTTP ${response.status}`)
-      return null
+  const deadline = AbortSignal.timeout(16_000)
+  for (const model of ollama ? [config.ollamaModel] : geminiModels) {
+    try {
+      const url = ollama ? OLLAMA_CHAT_URL
+        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...credentials },
+        signal: deadline,
+        body: JSON.stringify(payload),
+      })
+      if (!response.ok) {
+        console.warn(`[NIBI] ${provider} (${model}) returned HTTP ${response.status}`)
+        if (!ollama && (response.status === 400 || response.status === 429 || response.status >= 500)) continue
+        return null
+      }
+      const data = await response.json()
+      const reply = ollama ? data?.message?.content
+        : data?.candidates?.[0]?.content?.parts?.filter((part) => typeof part?.text === 'string' && !part.thought).map(({ text }) => text).join('')
+      if (typeof reply !== 'string' || !reply.trim() || reply.length > 2600) return null
+      const fences = reply.match(/^\s*(?:```|~~~)/gm) || []
+      const block = reply.match(/^\s*(```|~~~)[^\n]*\n([\s\S]*?)^\s*\1\s*$/m)?.[2]
+      if (fences.length && (fences.length !== 2 || !block || block.trim().split('\n').length > 8)) return null
+      if (/^\s*(?:class\s+Solution\b|def\s+solve\s*\(|(?:async\s+)?function\s+solve\s*\(|(?:const|let|var)\s+solve\s*=)/m.test(reply)) return null
+      return { reply: reply.trim(), source: provider, ...(ollama ? {} : { model }) }
+    } catch {
+      console.warn(`[NIBI] ${provider} (${model}) request failed`)
+      if (deadline.aborted) break
     }
-    const data = await response.json()
-    const reply = ollama ? data?.message?.content
-      : data?.candidates?.[0]?.content?.parts?.filter((part) => typeof part?.text === 'string' && !part.thought).map(({ text }) => text).join('')
-    if (typeof reply !== 'string' || !reply.trim() || reply.length > 2600) return null
-    const fences = reply.match(/^\s*(?:```|~~~)/gm) || []
-    const block = reply.match(/^\s*(```|~~~)[^\n]*\n([\s\S]*?)^\s*\1\s*$/m)?.[2]
-    if (fences.length && (fences.length !== 2 || !block || block.trim().split('\n').length > 8)) return null
-    if (/^\s*(?:class\s+Solution\b|def\s+solve\s*\(|(?:async\s+)?function\s+solve\s*\(|(?:const|let|var)\s+solve\s*=)/m.test(reply)) return null
-    return { reply: reply.trim(), source: provider }
-  } catch {
-    console.warn(`[NIBI] ${provider} request failed`)
-    return null
   }
+  return null
 }
