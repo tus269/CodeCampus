@@ -1,137 +1,99 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { useT } from '../../i18n'
+import { Button, Icon } from '../common'
 import { ChatEntry } from '../../types'
 
 type ChatAssistantProps = {
   problemId: number
   problemTitle: string
-  problemHint?: string
+  visible: boolean
+  expanded: boolean
+  onToggleExpanded: () => void
+  onClose: () => void
 }
 
-export function ChatAssistant({ problemId, problemTitle, problemHint }: ChatAssistantProps) {
+export function ChatAssistant({
+  problemId,
+  problemTitle,
+  visible,
+  expanded,
+  onToggleExpanded,
+  onClose,
+}: ChatAssistantProps) {
   const { t, language } = useT()
   const [messages, setMessages] = useState<ChatEntry[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [hasError, setHasError] = useState(false)
+  const busy = loading || historyLoading
   const listRef = useRef<HTMLDivElement>(null)
 
-  const quickPrompts = [t('chat.prompt1'), t('chat.prompt2'), t('chat.prompt3')]
+  const quickPrompts = [
+    { label: t('chat.quickApproach'), question: t('chat.prompt1') },
+    { label: t('chat.quickComplexity'), question: t('chat.prompt2') },
+    { label: t('chat.quickEdgeCases'), question: t('chat.prompt3') },
+  ]
 
-  const buildSmartSocraticReply = (query: string, title: string, hint?: string): string => {
-    const q = query.toLowerCase()
-    const baseHint =
-      hint ||
-      (language === 'vi'
-        ? 'Hãy quan sát kỹ điều kiện đầu vào và tìm cách giảm số vòng lặp lồng nhau bằng bảng băm (Hash Map) hoặc Hai con trỏ (Two Pointers).'
-        : 'Examine the input constraints and consider reducing nested loops using a Hash Map or Two Pointers.')
-
-    if (
-      q.includes('cấu trúc') ||
-      q.includes('tối ưu') ||
-      q.includes('độ phức tạp') ||
-      q.includes('big-o') ||
-      q.includes('complexity') ||
-      q.includes('time') ||
-      q.includes('space')
-    ) {
-      return t('chat.socraticComplexity', { title, hint: baseHint })
-    }
-    if (
-      q.includes('biên') ||
-      q.includes('edge') ||
-      q.includes('sai') ||
-      q.includes('bug')
-    ) {
-      return t('chat.socraticEdgeCase', {
-        title,
-        constraints: '1 ≤ n ≤ 10⁵',
-        language: 'Python / C++ / JS',
-      })
-    }
-    return t('chat.socraticDefault', {
-      title,
-      tags: 'O(n)',
-      hint: baseHint,
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(`/api/chat?problem_id=${problemId}`, {
+      credentials: 'same-origin',
+      signal: controller.signal,
     })
-  }
-
-  useEffect(() => {
-    let active = true
-    fetch(`/api/chat?problem_id=${problemId}`, { credentials: 'same-origin' })
-      .then((res) => (res.ok ? res.json() : { messages: [] }))
+      .then((response) => response.ok ? response.json() : null)
       .then((data) => {
-        if (!active) return
-        if (Array.isArray(data.messages) && data.messages.length > 0) {
-          setMessages(data.messages)
-        } else {
-          setMessages([
-            {
-              role: 'assistant',
-              content: t('chat.greeting', { title: problemTitle }),
-            },
-          ])
-        }
+        if (!controller.signal.aborted && Array.isArray(data?.messages)) setMessages(data.messages)
       })
-      .catch(() => {
-        if (!active) return
-        setMessages([
-          {
-            role: 'assistant',
-            content: t('chat.greeting', { title: problemTitle }),
-          },
-        ])
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setHistoryLoading(false)
       })
-    return () => {
-      active = false
-    }
-  }, [problemId, problemTitle, t])
+    return () => controller.abort()
+  }, [problemId])
 
   useEffect(() => {
-    if (listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight
+    const list = listRef.current
+    const latest = list?.lastElementChild
+    if (!visible || !list || !latest) return
+
+    // A reply taller than the transcript starts at its first line.
+    const latestRect = latest.getBoundingClientRect()
+    if (latestRect.height > list.clientHeight) {
+      const topPadding = Number.parseFloat(getComputedStyle(list).paddingTop)
+      list.scrollTop += latestRect.top - list.getBoundingClientRect().top - topPadding
+    } else {
+      list.scrollTop = list.scrollHeight
     }
-  }, [messages, loading])
+  }, [messages, loading, visible])
 
   const sendMessage = async (textToSend: string) => {
     const trimmed = textToSend.trim()
-    if (!trimmed || loading) return
+    if (!trimmed || busy) return
 
-    const prevHistory = messages.slice(-8)
+    const history = messages.slice(-6).map(({ role, content }) => ({
+      role, content: content.slice(0, 500),
+    }))
     setMessages((prev) => [...prev, { role: 'user', content: trimmed }])
     setInput('')
+    setHasError(false)
     setLoading(true)
 
     try {
-      const res = await fetch('/api/chat', {
+      const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({
-          problem_id: problemId,
-          message: trimmed,
-          history: prevHistory,
-        }),
+        body: JSON.stringify({ problem_id: problemId, message: trimmed, history, language }),
       })
-      if (!res.ok) {
-        throw new Error('Offline mode')
-      }
-      const data = await res.json()
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: data.reply || buildSmartSocraticReply(trimmed, problemTitle, problemHint),
-        },
-      ])
+      if (!response.ok) throw new Error('Chat request failed')
+      const data = await response.json()
+      if (typeof data.reply !== 'string' || !data.reply.trim()) throw new Error('Empty chat reply')
+      setMessages((prev) => [...prev, { role: 'assistant', content: data.reply }])
     } catch {
-      await new Promise((r) => setTimeout(r, 320))
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: buildSmartSocraticReply(trimmed, problemTitle, problemHint),
-        },
-      ])
+      setMessages((prev) => prev.slice(0, -1))
+      setInput((current) => current || trimmed)
+      setHasError(true)
     } finally {
       setLoading(false)
     }
@@ -143,59 +105,84 @@ export function ChatAssistant({ problemId, problemTitle, problemHint }: ChatAssi
   }
 
   return (
-    <div className="oj-chat-box" aria-label={t('chat.ariaLabel')}>
-      <div className="oj-chat-header">
-        <div className="oj-chat-title">
-          <span className="oj-chat-dot" />
-          <b>{t('chat.headerTitle')}</b>
+    <div className="oj-chat-box">
+      <header className="oj-chat-header">
+        <div className="oj-chat-identity">
+          <span className="oj-chat-avatar" aria-hidden="true">N</span>
+          <div>
+            <strong className="oj-chat-title">{t('chat.headerTitle')}</strong>
+            <p className="oj-chat-policy">{t('chat.headerSub')}</p>
+          </div>
         </div>
-        <span className="oj-chat-policy">{t('chat.headerSub')}</span>
-      </div>
+        <div className="oj-chat-actions">
+          <Button variant="ghost" className="oj-chat-expand" onClick={onToggleExpanded}>
+            {!expanded && <Icon name="expand" />}
+            {t(expanded ? 'chat.collapse' : 'chat.expand')}
+          </Button>
+          <Button variant="secondary" onClick={onClose}>
+            {t('chat.hide')}
+          </Button>
+        </div>
+      </header>
 
-      <div className="oj-chat-chips">
-        {quickPrompts.map((q) => (
-          <button
-            key={q}
-            type="button"
-            disabled={loading}
-            onClick={() => sendMessage(q)}
-            className="oj-chip"
-          >
-            {q}
-          </button>
-        ))}
-      </div>
-
-      <div className="oj-chat-messages" ref={listRef}>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keep the scrollable transcript reachable by keyboard. */}
+      <div className="oj-chat-messages" role="log" aria-label={t('chat.ariaLabel')} tabIndex={0} ref={listRef}>
+        {messages.length === 0 && (
+          <div className="oj-msg assistant">
+            <span className="oj-msg-role">NIBI</span>
+            <div className="oj-msg-bubble">{t('chat.greeting', { title: problemTitle })}</div>
+          </div>
+        )}
         {messages.map((m, i) => (
           <div key={m.id ?? i} className={`oj-msg ${m.role}`}>
             <span className="oj-msg-role">{m.role === 'user' ? t('chat.you') : 'NIBI'}</span>
-            <div className="oj-msg-bubble" style={{ whiteSpace: 'pre-line' }}>
-              {m.content}
-            </div>
+            <div className="oj-msg-bubble">{m.content}</div>
           </div>
         ))}
         {loading && (
           <div className="oj-msg assistant">
             <span className="oj-msg-role">NIBI</span>
-            <div className="oj-msg-bubble oj-msg-loading">
-              <i className="oj-spinner" /> {t('chat.thinking')}
-            </div>
+            <div className="oj-msg-bubble oj-msg-loading">{t('chat.thinking')}</div>
           </div>
         )}
       </div>
 
-      <form className="oj-chat-form" onSubmit={onSubmit}>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={t('chat.inputPlaceholder')}
-          aria-label={t('chat.inputAria')}
-        />
-        <button type="submit" disabled={loading || !input.trim()} className="button primary">
-          {loading ? '…' : t('chat.sendBtn')}
-        </button>
-      </form>
+      <div className="oj-chat-composer">
+        <div className="oj-chat-chips">
+          {quickPrompts.map(({ label, question }) => (
+            <button
+              key={label}
+              type="button"
+              disabled={busy}
+              onClick={() => sendMessage(question)}
+              className="oj-chip"
+              title={question}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <form className="oj-chat-form" onSubmit={onSubmit}>
+          <textarea
+            rows={2}
+            maxLength={1500}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }
+            }}
+            placeholder={t('chat.inputPlaceholder')}
+            aria-label={t('chat.inputAria')}
+          />
+          <Button type="submit" disabled={busy || !input.trim()}>
+            {t('chat.sendBtn')}
+          </Button>
+        </form>
+        {hasError && <p className="oj-chat-error" role="alert">{t('chat.requestError')}</p>}
+      </div>
     </div>
   )
 }

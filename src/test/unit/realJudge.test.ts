@@ -183,6 +183,8 @@ class Solution:
     expect(runWrong.status).toBe(200)
     expect(runWrong.json.verdict).toBe('Wrong Answer')
     expect(runWrong.json.passedCount).toBe(0)
+    expect(runWrong.json.sampleInput).toBeTruthy()
+    expect(runWrong.json.expected).toBeTruthy()
 
     // Submit with wrong code -> Wrong Answer persisted in DB
     const subWrong = await postJson('/api/submissions', {
@@ -202,5 +204,7 @@ class Solution:
     expect(subRight.status).toBe(200)
     expect(subRight.json.verdict).toBe('Accepted')
     expect(subRight.json.passedCount).toBe(subRight.json.totalCount)
+    expect(subRight.json).not.toHaveProperty('output')
+    expect(subRight.json).not.toHaveProperty('expected')
   })
 })

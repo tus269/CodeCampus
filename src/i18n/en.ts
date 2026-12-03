@@ -85,6 +85,7 @@ export const en: Record<string, string> = {
   'common.skipToContent': 'Skip to main content',
   'common.mascotAria': 'NIBI, the CodeCampus coding companion',
   'common.codeEditorAria': 'Code editor',
+  'common.codeEditorKeys': 'Press Tab to indent or Shift+Tab to outdent. Press Escape then Tab to leave the editor.',
   'common.realmBadge': 'REALM 0{index}',
   'common.errorBoundaryBadge': 'SYSTEM RECOVERY INTERFACE · ERROR CAUGHT',
   'common.errorBoundaryTitle': 'An unexpected error occurred',
@@ -202,11 +203,6 @@ export const en: Record<string, string> = {
   // Workspace Page
   'workspace.metaDesc':
     'Solve {title} ({difficulty}) online with automated compiler and test case verification on CodeCampus.',
-  'workspace.fallbackSummary':
-    'Given the input parameters for {title}, design an efficient algorithm that returns the exact expected output for all valid test cases.',
-  'workspace.fallbackNote':
-    'Ensure your implementation handles boundary values cleanly and adheres to the required asymptotic time complexity.',
-  'workspace.fallbackConstraint1': 'Time Limit: 1000 ms · Memory Limit: 256 MB',
   'workspace.fallbackHint':
     'Consider maintaining an auxiliary structure to avoid redundant rescans over the input.',
   'workspace.unsavedConfirm':
@@ -224,11 +220,11 @@ export const en: Record<string, string> = {
   'workspace.systemErrorNote': 'This is a judging system problem, not an error in your code. Nothing was recorded.',
   'workspace.acceptedToastMsg': 'Accepted! Successfully solved #{id} {title}',
   'workspace.acceptedAgainTitle': 'Accepted again — XP was already earned for this problem',
-  'workspace.sampleCount': '1 / 1 sample',
-  'workspace.runningSampleMsg': 'Executing against custom sample parameters…',
+  'workspace.runningSampleMsg': 'Running the sample test cases…',
   'workspace.backToProblems': '← Problem Set',
   'workspace.submissionsNav': 'Submissions',
   'workspace.academicHintBtn': 'Academic Hint',
+  'workspace.chatResizerAria': 'Resize Academic Hint height',
   'workspace.judgingBtn': 'Judging…',
   'workspace.mobileTabsAria': 'Switch workspace view mode',
   'workspace.mobileTabStatement': '📄 Statement',
@@ -239,11 +235,13 @@ export const en: Record<string, string> = {
   'workspace.tabStatement': 'Problem Statement',
   'workspace.tabSubmissions': 'Submissions ({count})',
   'workspace.tabEditorial': 'Editorial Notes',
-  'workspace.timeLimit': 'Time Limit: 1000 ms',
-  'workspace.memoryLimit': 'Memory Limit: 256 MB',
+  'workspace.timeLimit': 'Time Limit: {ms} ms',
+  'workspace.memoryLimit': 'Memory Limit: {mb} MB',
   'workspace.acceptanceLabel': 'Acceptance: {rate}',
-  'workspace.example1': 'Example 1',
-  'workspace.example2': 'Example 2',
+  'workspace.example': 'Example {number}',
+  'workspace.loadingStatement': 'Loading the problem statement…',
+  'workspace.statementUnavailable': 'Unable to load the problem statement.',
+  'workspace.retryStatement': 'Retry',
   'workspace.constraintsTitle': 'Constraints & Invariants',
   'workspace.submissionHistoryFor': 'Submission History for {title}',
   'workspace.colVerdict': 'Status / Verdict',
@@ -279,8 +277,7 @@ export const en: Record<string, string> = {
   'workspace.tabAiHint': 'Academic Hint Assistant',
   'workspace.inputParamsLabel': 'Input Parameters',
   'workspace.expectedOutputLabel': 'Expected Output',
-  'workspace.testcaseHelperText':
-    'Edit the input above and press Run to test custom cases, or press Submit to evaluate against all hidden judge cases.',
+  'workspace.testcaseHelperText': 'Run checks the sample cases. Submit also checks the hidden cases.',
   'workspace.resultTestcases': 'Testcases:',
   'workspace.resultRuntime': 'Runtime:',
   'workspace.resultMemory': 'Memory:',
@@ -292,24 +289,25 @@ export const en: Record<string, string> = {
 
   // AI Hint Chat Assistant
   'chat.ariaLabel': 'AI Hint Assistant',
-  'chat.headerTitle': 'NIBI Mentor · Socratic AI',
-  'chat.headerSub': 'Hints only · Never spoils full solutions',
+  'chat.headerTitle': 'NIBI Mentor',
+  'chat.headerSub': 'Step-by-step hints for this problem',
   'chat.you': 'You',
   'chat.thinking': 'Analyzing algorithmic strategy…',
-  'chat.inputPlaceholder': 'Ask about approach, complexity, or edge cases…',
+  'chat.inputPlaceholder': 'Where are you stuck?',
   'chat.inputAria': 'Enter question for AI mentor',
   'chat.sendBtn': 'Send',
+  'chat.expand': 'Expand',
+  'chat.collapse': 'Collapse',
+  'chat.hide': 'Hide',
+  'chat.requestError': 'The question could not be sent. You can try again.',
+  'chat.quickApproach': 'Approach',
+  'chat.quickComplexity': 'Complexity',
+  'chat.quickEdgeCases': 'Edge cases',
   'chat.prompt1': 'Suggest an optimal approach without spoiling code',
   'chat.prompt2': 'Analyze Time & Space complexity',
   'chat.prompt3': 'What tricky edge cases should I check?',
   'chat.greeting':
     'Hello! I am your Socratic AI Mentor for "{title}". Are you exploring the core algorithm, data structures, or edge cases? Ask me anything and I will guide you step by step.',
-  'chat.socraticComplexity':
-    'Regarding complexity for "{title}":\n• A nested-loop Brute Force approach typically runs in O(n²), which risks Time Limit Exceeded on large inputs.\n• Hint: "{hint}"\n• If you cache seen states in an O(1) lookup table or maintain a two-pointer window, how would your space-time tradeoff change?',
-  'chat.socraticEdgeCase':
-    'Key Edge Cases to verify for "{title}":\n1. Minimal input size (single-element array, empty string, or zero values).\n2. All negative numbers or duplicate elements.\n3. Problem constraints: {constraints}.\nDoes your current {language} code handle the base case before entering the main loop?',
-  'chat.socraticDefault':
-    'Strategic hint for "{title}" ({tags}):\n• Core intuition: {hint}\n• Instead of writing the full solution at once, ask yourself: at each iteration i, what invariant or summary from previous elements do you need to preserve?',
 
   // Submissions Page
   'submissions.title': 'Submission History',
@@ -472,7 +470,7 @@ export const en: Record<string, string> = {
   'profile.title': 'Adventurer Profile ({name})',
   'profile.metaDesc':
     'Your algorithmic dossier, solved problem statistics, and XP progression on CodeCampus.',
-  'profile.eyebrow': 'ADVENTURER DOSSIER · GUILD RANK #{rank}',
+  'profile.eyebrow': 'ADVENTURER DOSSIER',
   'profile.editSettings': 'Edit settings',
   'profile.statSolved': 'Problems solved',
   'profile.statTotalXp': 'Total XP',

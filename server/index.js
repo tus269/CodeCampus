@@ -199,8 +199,9 @@ export function startServer() {
     createRequestHandler({ apiMiddleware, distDir, db, allowedOrigins, hstsMaxAge, isProduction })
   )
 
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`[CodeCampus Server] Listening on http://0.0.0.0:${port}`)
+  const host = isProduction ? '0.0.0.0' : '127.0.0.1'
+  server.listen(port, host, () => {
+    console.log(`[CodeCampus Server] Listening on http://${host}:${port}`)
   })
 
   // Graceful shutdown: close HTTP server and checkpoint SQLite WAL cleanly on container stop

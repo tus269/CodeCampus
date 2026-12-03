@@ -54,7 +54,7 @@ export type ProblemDetail = {
   hint: LocalizedText
 }
 
-/** Tin nhắn trao đổi với trợ lý AI Mentor (Gemini) */
+/** Tin nhắn trao đổi với trợ lý NIBI Mentor */
 export type ChatEntry = {
   id?: number
   role: 'user' | 'assistant'

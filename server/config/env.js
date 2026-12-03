@@ -23,8 +23,10 @@ export function getEnvConfig() {
   return {
     port: Number(process.env.PORT || 3001),
     dbPath: path.resolve(process.cwd(), process.env.DB_PATH || './database/oj.sqlite'),
+    ollamaApiKey: process.env.OLLAMA_API_KEY || '',
+    ollamaModel: process.env.OLLAMA_MODEL || 'gemma4:31b',
     geminiApiKey: process.env.GEMINI_API_KEY || '',
-    geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     allowedOrigins: process.env.ALLOWED_ORIGINS || '',
     hstsMaxAge: Number(process.env.HSTS_MAX_AGE || 300),
     isProduction: process.env.NODE_ENV === 'production',

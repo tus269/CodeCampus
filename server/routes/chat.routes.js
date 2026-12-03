@@ -1,116 +1,64 @@
 // File: server/routes/chat.routes.js
 // Endpoint: GET /api/chat?problem_id=... & POST /api/chat
 import { getEnvConfig } from '../config/env.js'
+import { requestMentorReply, sanitizeHistory } from '../chat/mentor.js'
 import { createRateLimiter, getClientIp, readJsonBody, sendError, sendJson } from '../utils/http.js'
 import { getSessionUser } from './auth.routes.js'
 
-const MAX_CHAT_BODY_BYTES = 16 * 1024 // 16 KB max per chat request
-
-export const SYSTEM_PROMPT =
-  'Bạn là trợ lý lập trình trong bài tập online judge. Không đưa code giải hoàn chỉnh; chỉ gợi ý hướng đi, giải thích khái niệm, chỉ ra lỗi sai. Trả lời ngắn gọn, thân thiện.'
+const MAX_CHAT_BODY_BYTES = 32 * 1024
+const MAX_QUESTION_LENGTH = 1500
 
 export function getChatHistory(db, problemId, userId = null) {
   if (!userId) return []
   const pid = Number(problemId) || 2
   return db
     .prepare(
-      'SELECT id, problem_id, role, content, create_time FROM chat_messages WHERE problem_id = ? AND user_id = ? ORDER BY id ASC LIMIT 50'
+      'SELECT id, problem_id, role, content, create_time FROM chat_messages WHERE problem_id = ? AND user_id = ? ORDER BY id DESC LIMIT 50'
     )
     .all(pid, Number(userId))
+    .reverse()
 }
 
-export async function processChatTurn(
-  db,
-  { problem_id = 2, message = '', history = [] },
-  { userId = null } = {}
-) {
-  const pid = Number(problem_id) || 2
-  const trimmedMsg = String(message || '').trim()
-  if (!trimmedMsg) {
-    const err = new Error('Nội dung tin nhắn không được để trống.')
-    err.status = 400
-    throw err
+export async function processChatTurn(db, body, { userId = null } = {}) {
+  const { problem_id = 2, message, history, language } = body ?? {}
+  const pid = Number(problem_id)
+  const question = typeof message === 'string' ? message.trim() : ''
+  if (!Number.isSafeInteger(pid) || pid < 1) {
+    throw Object.assign(new Error('Mã bài tập không hợp lệ.'), { status: 400 })
+  }
+  if (!question || question.length > MAX_QUESTION_LENGTH) {
+    throw Object.assign(new Error('Câu hỏi phải có từ 1 đến 1500 ký tự.'), { status: 400 })
   }
 
-  const existingProblem = db
-    .prepare('SELECT id, title, description, difficulty FROM problems WHERE id = ?')
-    .get(pid)
-
-  if (!existingProblem) {
-    // Never auto-create problems from client input.
-    const err = new Error('Không tìm thấy bài tập.')
-    err.status = 404
-    throw err
+  const problem = db.prepare(
+    'SELECT title, description, input_description, output_description, constraints_text, difficulty FROM problems WHERE id = ?'
+  ).get(pid)
+  if (!problem) {
+    throw Object.assign(new Error('Không tìm thấy bài tập.'), { status: 404 })
   }
 
-  if (userId) {
-    db.prepare(
-      'INSERT INTO chat_messages (problem_id, user_id, role, content) VALUES (?, ?, ?, ?)'
-    ).run(pid, Number(userId), 'user', trimmedMsg)
+  const context = {
+    problem,
+    question,
+    history: sanitizeHistory(userId ? getChatHistory(db, pid, userId) : history),
+    language: language === 'en' ? 'en' : 'vi',
   }
-
-  const problemContext = `Bài tập: "${existingProblem.title}" (${existingProblem.difficulty}). Mô tả: ${existingProblem.description}`
-
-  const { geminiApiKey, geminiModel } = getEnvConfig()
-  let reply = ''
-
-  if (!geminiApiKey || geminiApiKey === 'your_gemini_api_key_here') {
-    // TODO: thay bằng Gemini thật (thêm GEMINI_API_KEY vào file .env)
-    reply =
-      `💡 [Gợi ý từ Trợ lý NIBI - Chế độ Demo]:\n` +
-      `Với ${existingProblem ? `bài "${existingProblem.title}"` : 'bài toán này'}, bạn hãy thử:\n` +
-      `1. Xác định cấu trúc dữ liệu giúp tra cứu nhanh (ví dụ Hash Map cho Two Sum, Stack cho dấu ngoặc, hoặc Quy hoạch động/Kadane cho dãy con).\n` +
-      `2. Kiểm tra kỹ điều kiện biên (mảng có 1-2 phần tử, số âm hoặc chuỗi rỗng).\n` +
-      `Bạn đang vướng ở bước ý tưởng hay bị sai ở test case nào?`
-  } else {
-    const contents = [
-      ...(Array.isArray(history) ? history.slice(-8) : []).map((item) => ({
-        role: item.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: String(item.content || '') }],
-      })),
-      {
-        role: 'user',
-        parts: [{ text: `[Ngữ cảnh bài tập: ${problemContext}]\nCâu hỏi học viên: ${trimmedMsg}` }],
-      },
-    ]
-
-    // Key goes in a header, not the query string, so it never lands in proxy/access logs.
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiApiKey },
-        signal: AbortSignal.timeout(20_000),
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: SYSTEM_PROMPT }],
-          },
-          contents,
-          generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: 400,
-          },
-        }),
-      }
-    )
-
-    const data = await response.json()
-    if (!response.ok) {
-      throw new Error(data?.error?.message || 'Lỗi khi gọi Gemini API')
-    }
-
-    reply =
-      data?.candidates?.[0]?.content?.parts?.[0]?.text ||
-      'Mình chưa phân tích được câu hỏi này, bạn mô tả rõ hơn đoạn code đang vướng nhé!'
+  const result = await requestMentorReply(getEnvConfig(), context)
+  if (!result) {
+    const message = context.language === 'vi'
+      ? 'Trợ lý AI tạm thời chưa thể trả lời. Vui lòng thử lại sau.'
+      : 'The AI mentor is temporarily unavailable. Please try again later.'
+    throw Object.assign(new Error(message), { status: 503 })
   }
 
   if (userId) {
     db.prepare(
-      'INSERT INTO chat_messages (problem_id, user_id, role, content) VALUES (?, ?, ?, ?)'
-    ).run(pid, Number(userId), 'assistant', reply)
+      `INSERT INTO chat_messages (problem_id, user_id, role, content)
+       VALUES (?, ?, 'user', ?), (?, ?, 'assistant', ?)`
+    ).run(pid, Number(userId), question, pid, Number(userId), result.reply)
   }
 
-  return { reply, messages: getChatHistory(db, pid, userId) }
+  return { ...result, messages: getChatHistory(db, pid, userId) }
 }
 
 export function createChatMiddleware(

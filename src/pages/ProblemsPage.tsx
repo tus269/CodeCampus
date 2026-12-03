@@ -355,7 +355,7 @@ export function ProblemsPage() {
           />
         ) : loading ? (
           viewMode === 'cards' ? (
-            <div className="judge-problems" aria-busy="true" aria-label={t('problems.loadingAria')}>
+            <div className="judge-problems" role="status" aria-busy="true" aria-label={t('problems.loadingAria')}>
               {Array.from({ length: 6 }).map((_, i) => (
                 <SkeletonCard key={i} />
               ))}

@@ -1,4 +1,4 @@
-import { ReactNode, useRef } from 'react'
+import { ReactNode, useId, useRef } from 'react'
 import { useT } from '../../i18n'
 
 const KEYWORDS = new Set([
@@ -138,16 +138,71 @@ export interface CodeEditorProps {
   code: string
   onChange: (next: string) => void
   fontSize?: number
+  indentSize?: 2 | 4
 }
 
 export function CodeEditor({
   code,
   onChange,
   fontSize = 14,
+  indentSize = 4,
 }: CodeEditorProps) {
   const { t } = useT()
   const preRef = useRef<HTMLPreElement>(null)
   const linesRef = useRef<HTMLDivElement>(null)
+  const releaseTab = useRef(false)
+  const instructionsId = useId()
+
+  const handleIndent = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Escape') {
+      releaseTab.current = true
+      return
+    }
+
+    const leaveEditor = releaseTab.current
+    releaseTab.current = false
+    if (event.key !== 'Tab' || leaveEditor || event.altKey || event.ctrlKey || event.metaKey ||
+      event.nativeEvent.isComposing) return
+
+    event.preventDefault()
+    const editor = event.currentTarget
+    const { value, selectionStart, selectionEnd } = editor
+    const selected = selectionStart !== selectionEnd
+    const firstLine = selectionStart > 0 ? value.lastIndexOf('\n', selectionStart - 1) + 1 : 0
+    let from = selectionStart
+    let to = selectionEnd
+    let replacement: string
+    let caret = selectionStart
+
+    if (selected || event.shiftKey) {
+      from = firstLine
+      const lineEnd = value.indexOf('\n', selected ? selectionEnd - 1 : selectionStart)
+      to = lineEnd === -1 ? value.length : lineEnd
+      const lines = value.slice(from, to).split('\n')
+      const indent = ' '.repeat(indentSize)
+      const leadingIndent = new RegExp(`^(?:\\t| {1,${indentSize}})`)
+      const edited = lines.map((line) => event.shiftKey ? line.replace(leadingIndent, '') : indent + line)
+      replacement = edited.join('\n')
+      if (!selected) caret = Math.max(from, selectionStart + edited[0].length - lines[0].length)
+    } else {
+      const column = value.slice(firstLine, selectionStart).split('').reduce(
+        (width, char) => width + (char === '\t' ? indentSize - width % indentSize : 1),
+        0,
+      )
+      replacement = ' '.repeat(indentSize - column % indentSize)
+      caret += replacement.length
+    }
+
+    if (value.slice(from, to) === replacement) return
+    editor.setSelectionRange(from, to)
+    // Native text editing keeps indentation in the browser's Undo stack.
+    document.execCommand?.(replacement ? 'insertText' : 'delete', false, replacement)
+    if (editor.value === value) {
+      editor.setRangeText(replacement, from, to)
+      onChange(editor.value)
+    }
+    editor.setSelectionRange(selected ? from : caret, selected ? from + replacement.length : caret)
+  }
 
   const handleScroll = (e: React.UIEvent<HTMLTextAreaElement>) => {
     const top = e.currentTarget.scrollTop
@@ -164,7 +219,8 @@ export function CodeEditor({
   const lineCount = code.split('\n').length
 
   return (
-    <div className="editor" style={{ fontSize: `${fontSize}px` }}>
+    <div className="editor" style={{ fontSize: `${fontSize}px`, ['--editor-tab-size' as string]: indentSize }}>
+      <span className="sr-only" id={instructionsId}>{t('common.codeEditorKeys')}</span>
       <div className="lines" ref={linesRef} aria-hidden="true">
         {Array.from({ length: lineCount }, (_, i) => (
           <span key={i}>{i + 1}</span>
@@ -178,12 +234,15 @@ export function CodeEditor({
           className="editor-textarea"
           value={code}
           onChange={(e) => onChange(e.target.value)}
+          onKeyDown={handleIndent}
+          onBlur={() => { releaseTab.current = false }}
           onScroll={handleScroll}
           spellCheck={false}
           autoCapitalize="off"
           autoComplete="off"
           autoCorrect="off"
           aria-label={t('common.codeEditorAria')}
+          aria-describedby={instructionsId}
         />
       </div>
     </div>

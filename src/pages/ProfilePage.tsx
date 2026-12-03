@@ -186,7 +186,7 @@ export function ProfilePage() {
           <span className="big-avatar">{user.avatarInitials}</span>
           <div>
             <span className="eyebrow">
-              {t('profile.eyebrow', { rank: Math.max(1, 14 - effectiveSolved.length) })}
+              {t('profile.eyebrow')}
             </span>
             <h1>{user.displayName}</h1>
             <p style={{ color: 'var(--text-muted)' }}>

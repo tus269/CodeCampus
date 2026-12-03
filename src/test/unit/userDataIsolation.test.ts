@@ -3,11 +3,16 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { createApiMiddleware, createRequestHandler } from '../../../server/index.js'
+
+vi.mock('../../../server/chat/mentor.js', async (importOriginal) => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  requestMentorReply: async () => ({ source: 'gemini', reply: 'A sample model hint.' }),
+}))
 
 describe('Per-user chat & submission access control', () => {
   let tmpDir: string
@@ -111,11 +116,12 @@ describe('Per-user chat & submission access control', () => {
     const cookieA = extractCookie(regA.headers)
     const cookieB = extractCookie(regB.headers)
 
-    // Alice sends a private question
+    // Treat apostrophes and HTML-like text as literal user data.
+    const question = "Alice's <b>private hint</b>"
     const postA = await reqJson(
       'POST',
       '/api/chat',
-      { problem_id: 2, message: 'Alice secret hint question' },
+      { problem_id: 2, message: question },
       { Cookie: cookieA }
     )
     expect(postA.status).toBe(200)
@@ -123,7 +129,7 @@ describe('Per-user chat & submission access control', () => {
     // Alice sees her own history
     const getA = await reqJson('GET', '/api/chat?problem_id=2', undefined, { Cookie: cookieA })
     const msgsA = (getA.json.messages || []) as Array<{ content: string }>
-    expect(msgsA.some((m) => m.content.includes('Alice secret hint question'))).toBe(true)
+    expect(msgsA.some((m) => m.content === question)).toBe(true)
 
     // Bob MUST NOT see Alice's chat history
     const getB = await reqJson('GET', '/api/chat?problem_id=2', undefined, { Cookie: cookieB })
@@ -174,11 +180,25 @@ describe('Per-user chat & submission access control', () => {
     expect(subA.status).toBe(200)
     const subAId = String(subA.json.id)
 
-    // Alice can read her own submission
+    const numericAId = Number(subAId.replace(/^SUB-/, ''))
+    db.prepare('UPDATE submissions SET info = ? WHERE id = ?').run(
+      JSON.stringify({ verdict: 'Accepted', expected: 'legacy judge output' }),
+      numericAId
+    )
+
+    // Owners can read verdicts without receiving private judge fields from legacy rows.
     const readOwn = await reqJson('GET', `/api/submissions/${subAId}`, undefined, {
       Cookie: cookieA,
     })
     expect(readOwn.status).toBe(200)
+    expect(readOwn.json.verdict).toBe('Accepted')
+    expect(readOwn.json).not.toHaveProperty('expected')
+    const exported = await reqJson('GET', '/api/auth/export', undefined, { Cookie: cookieA })
+    expect(exported.status).toBe(200)
+    expect(exported.json.submissions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: numericAId }),
+    ]))
+    expect(JSON.stringify(exported.json.submissions)).not.toContain('legacy judge output')
 
     // Bob MUST NOT read Alice's submission (IDOR blocked)
     const readOther = await reqJson('GET', `/api/submissions/${subAId}`, undefined, {
@@ -198,7 +218,6 @@ describe('Per-user chat & submission access control', () => {
       { Cookie: cookieB }
     )
     expect(subB.status).toBe(200)
-    const numericAId = Number(subAId.replace(/^SUB-/, ''))
     const bobHistory = (subB.json.submissions || []) as Array<{ id: number }>
     expect(bobHistory.some((s) => Number(s.id) === numericAId)).toBe(false)
 
@@ -212,6 +231,8 @@ describe('Per-user chat & submission access control', () => {
       code: validJs,
     })
     expect(subGuest.status).toBe(200)
+    const guestDetail = await reqJson('GET', `/api/submissions/${subGuest.json.id}`)
+    expect(guestDetail.status).toBe(401)
     const user1After = (
       db.prepare('SELECT COUNT(*) AS c FROM submissions WHERE user_id = 1').get() as { c: number }
     ).c

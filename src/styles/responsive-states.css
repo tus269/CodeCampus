@@ -48,6 +48,33 @@
     min-height: 0;
     overflow: hidden;
   }
+
+  .workgrid .coding--chat .editor-panel {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .workgrid .coding--chat .tests {
+    flex: 0 0 clamp(35%, max(15rem, var(--chat-size, 45%)), 75%);
+    min-width: 0;
+  }
+
+  .workgrid .coding--chat {
+    gap: 0;
+  }
+
+  .workgrid .coding--chat-expanded .tests,
+  .workgrid .coding--tools-collapsed .editor-panel {
+    flex: 1 1 0;
+  }
+
+  .workgrid .coding--tools-collapsed .tests {
+    flex: 0 0 auto;
+  }
+
+  .workgrid .coding--chat-expanded .editor-panel {
+    display: none !important;
+  }
 }
 
 /* Workspace Mobile Single-Column with Top Tabs (<900px) */
@@ -166,6 +193,24 @@
     flex: 1;
     height: 100%;
     overflow-y: auto;
+  }
+
+  .workgrid.tab-result .coding--chat {
+    min-height: 0;
+  }
+
+  .workgrid.tab-result .coding--chat .tests {
+    height: auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .oj-chat-expand.button {
+    display: none;
+  }
+
+  .oj-chat-form textarea {
+    font-size: 16px;
   }
 }
 
@@ -949,6 +994,18 @@
 .workspace-resizer.is-dragging .resizer-handle-line {
   background-color: var(--accent);
   height: 4.5rem;
+}
+
+.workspace-chat-resizer.workspace-resizer {
+  flex: 0 0 14px;
+  width: 100%;
+  cursor: row-resize;
+}
+
+.workspace-chat-resizer .resizer-handle-line,
+.workspace-chat-resizer:hover .resizer-handle-line {
+  width: 3rem;
+  height: 3px;
 }
 
 @media (max-width: 899px) {
