@@ -37,7 +37,6 @@ export default defineConfig({
           DB_PATH: path.join(tmpdir(), `codecampus-e2e-${randomUUID()}.sqlite`),
           MIGRATIONS_DIR: './database/migrations',
           JUDGE0_API_URL: '',
-          OLLAMA_API_KEY: '',
           GEMINI_API_KEY: '',
         },
       },
