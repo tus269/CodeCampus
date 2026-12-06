@@ -17,7 +17,7 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
 
 - **Socratic AI Mentor (NIBI):**
   - Integrated directly into the coding workspace.
-  - NIBI uses Google Gemini via `/api/chat`. It gives step-by-step hints and short code examples. The API reports temporary unavailability when Gemini cannot answer.
+  - NIBI uses Gemini or Ollama Cloud via `/api/chat`, with Gemini preferred when configured. The configured model can share short code examples. The API returns a temporary-unavailable error if no model can answer.
   - Configured with pedagogical system prompts to guide algorithmic thinking, explain edge cases, and analyze Big-O complexity without spoiling solutions.
   - Offline fallback hints when running without external API keys.
 
@@ -152,12 +152,10 @@ Available environment variables:
 | :--- | :--- | :--- |
 | `PORT` | `3001` | Port for the unified backend server and API endpoints |
 | `DB_PATH` | `./database/oj.sqlite` | Filepath for the SQLite database instance |
-| `GEMINI_API_KEY` | *(Optional)* | Server-side Gemini API key. |
+| `OLLAMA_API_KEY` | *(Optional)* | Backend-only key for [Ollama Cloud](https://docs.ollama.com/api/authentication). Never configure it on the frontend. |
+| `OLLAMA_MODEL` | `gemma4:31b` | Model name for the Ollama Cloud chat API. |
+| `GEMINI_API_KEY` | *(Optional)* | Backend-only key for Gemini, the preferred provider when configured. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model id used by the AI Mentor |
-| `GEMINI_RELAY_URL` | *(Optional)* | HTTPS endpoint of the protected Vercel Function used for Gemini requests from Render. |
-| `GEMINI_RELAY_TOKEN` | *(Optional)* | Shared server-side secret for Render and the Vercel Function. |
-
-For a split deployment, build the frontend and run `node scripts/prepare-vercel.mjs <new-staging-directory> <Render-HTTPS-URL>`. Deploy the staged output with `vercel deploy --prebuilt --prod`. The Vercel Function runs in `iad1` and reads `GEMINI_API_KEY` from Vercel's server-side environment. On Render, set `GEMINI_RELAY_URL` to the production domain followed by `/_internal/gemini`, and use the same `GEMINI_RELAY_TOKEN` on both services.
 | `ALLOWED_ORIGINS` | prod: `https://codecampus.edu.vn` | Comma-separated CORS allowlist (`*` is ignored) |
 | `HSTS_MAX_AGE` | `300` | HSTS `max-age` in seconds |
 | `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Judge0 endpoint for isolated grading. **Required in production** unless `ALLOW_UNSAFE_LOCAL_JUDGE=true` |

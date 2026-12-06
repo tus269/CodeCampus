@@ -23,8 +23,8 @@ export function getEnvConfig() {
   return {
     port: Number(process.env.PORT || 3001),
     dbPath: path.resolve(process.cwd(), process.env.DB_PATH || './database/oj.sqlite'),
-    geminiRelayUrl: process.env.GEMINI_RELAY_URL || '',
-    geminiRelayToken: process.env.GEMINI_RELAY_TOKEN || '',
+    ollamaApiKey: process.env.OLLAMA_API_KEY || '',
+    ollamaModel: process.env.OLLAMA_MODEL || 'gemma4:31b',
     geminiApiKey: process.env.GEMINI_API_KEY || '',
     geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     allowedOrigins: process.env.ALLOWED_ORIGINS || '',

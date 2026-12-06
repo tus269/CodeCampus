@@ -2,7 +2,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { Readable } from 'node:stream'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
@@ -10,8 +9,6 @@ import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 import { processChatTurn } from '../../../server/routes/chat.routes.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { sanitizeHistory } from '../../../server/chat/mentor.js'
-// @ts-expect-error - server JS module does not ship .d.ts declarations
-import geminiRelay from '../../../server/chat/geminiRelay.js'
 
 describe('NIBI mentor', () => {
   let directory: string
@@ -25,9 +22,8 @@ describe('NIBI mentor', () => {
   })
 
   beforeEach(() => {
-    vi.stubEnv('GEMINI_RELAY_URL', '')
-    vi.stubEnv('GEMINI_RELAY_TOKEN', '')
-    vi.stubEnv('GEMINI_MODEL', 'gemini-3.5-flash-lite')
+    vi.stubEnv('OLLAMA_API_KEY', '')
+    vi.stubEnv('OLLAMA_MODEL', '')
     vi.stubEnv('GEMINI_API_KEY', '')
   })
 
@@ -50,12 +46,11 @@ describe('NIBI mentor', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('uses real problem context, a bounded transcript and a protected Gemini relay', async () => {
-    vi.stubEnv('GEMINI_RELAY_URL', 'https://example.test/_internal/gemini')
-    vi.stubEnv('GEMINI_RELAY_TOKEN', 'relay-test-token')
+  it('uses real problem context, a bounded transcript and a server-only bearer key', async () => {
+    vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
       expect(init.signal).toBeInstanceOf(AbortSignal)
-      return Response.json({ candidates: [{ content: { parts: [{ text: 'Check whether the remaining interval shrinks.' }] } }] })
+      return new Response(JSON.stringify({ message: { role: 'assistant', content: 'Check whether the remaining interval shrinks.' } }))
     })
     vi.stubGlobal('fetch', fetchMock)
 
@@ -70,28 +65,27 @@ describe('NIBI mentor', () => {
       language: 'en',
     })
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('https://example.test/_internal/gemini')
-    expect(new Headers(init.headers).get('x-goog-api-key')).toBeNull()
-    expect(new Headers(init.headers).get('x-codecampus-relay-token')).toBe('relay-test-token')
+    expect(url).toBe('https://ollama.com/api/chat')
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer mock-ollama-token')
     expect(JSON.parse(String(init.body))).toMatchObject({
-      model: 'gemini-3.5-flash-lite',
-      payload: {
-        systemInstruction: { parts: [{ text: expect.stringContaining('Binary Search') }] },
-        contents: [
-          { role: 'user', parts: [{ text: 'I compare the middle value.' }] },
-          { role: 'model', parts: [{ text: 'What happens to the interval?' }] },
-          { role: 'user', parts: [{ text: 'Where should I start?' }] },
-        ],
-      },
+      model: 'gemma4:31b',
+      stream: false,
+      messages: [
+        { role: 'system', content: expect.stringContaining('Binary Search') },
+        { role: 'user', content: 'I compare the middle value.' },
+        { role: 'assistant', content: 'What happens to the interval?' },
+        { role: 'user', content: 'Where should I start?' },
+      ],
     })
-    expect(init.body).not.toContain('relay-test-token')
+    expect(init.body).not.toContain('mock-ollama-token')
     expect(init.body).not.toContain('untrusted role')
     expect(init.body).not.toContain('starter_code')
-    expect(result).toEqual({ reply: 'Check whether the remaining interval shrinks.', source: 'gemini', model: 'gemini-3.5-flash-lite', messages: [] })
+    expect(result).toEqual({ reply: 'Check whether the remaining interval shrinks.', source: 'ollama', messages: [] })
   })
 
-  it('uses Gemini directly and accepts an incomplete code example', async () => {
+  it('prefers Gemini when both providers are configured and accepts an incomplete code example', async () => {
     vi.stubEnv('GEMINI_API_KEY', 'mock-legacy-gemini-token')
+    vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
     vi.stubEnv('GEMINI_MODEL', 'fake-compat-model')
     const example = 'Try checking membership:\n```python\nif key in seen:\n    print(key)\n```'
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
@@ -122,10 +116,10 @@ describe('NIBI mentor', () => {
     ['rate limit', () => new Response(null, { status: 429 })],
     ['provider latency', () => { throw new DOMException('Timed out', 'TimeoutError') }],
     ['invalid JSON', () => new Response('{', { status: 200 })],
-    ['empty answer', () => Response.json({ candidates: [{ content: { parts: [{ text: '  ' }] } }] })],
-    ['complete entry point', () => Response.json({ candidates: [{ content: { parts: [{ text: '```js\nfunction solve() {}\n```' }] } }] })],
+    ['empty answer', () => Response.json({ message: { content: '  ' } })],
+    ['complete entry point', () => Response.json({ message: { content: '```js\nfunction solve() {}\n```' } })],
   ] as const)('reports AI unavailable on %s without inventing a reply', async (_name, response) => {
-    vi.stubEnv('GEMINI_API_KEY', 'mock-gemini-token')
+    vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
     vi.stubGlobal('fetch', vi.fn(response))
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     await expect(processChatTurn(db, { problem_id: 3, message: 'Give me a hint.', language: 'en' }))
@@ -158,41 +152,5 @@ describe('NIBI mentor', () => {
     ])
     expect(history).toHaveLength(4)
     expect(history.every((entry: { content: string }) => entry.content.length === 1200)).toBe(true)
-  })
-})
-
-describe('Gemini relay', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs()
-    vi.unstubAllGlobals()
-  })
-
-  it('authenticates the backend and keeps requests on the fixed Google API', async () => {
-    vi.stubEnv('GEMINI_RELAY_TOKEN', 'server-secret')
-    vi.stubEnv('GEMINI_API_KEY', 'google-key')
-    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
-      Response.json({ candidates: [{ content: { parts: [{ text: 'Try one small input.' }] } }] })
-    )
-    vi.stubGlobal('fetch', fetchMock)
-    const payload = { contents: [{ parts: [{ text: 'A short hint please.' }] }] }
-    const request = (token: string, model: string) => Object.assign(
-      Readable.from([JSON.stringify({ model, payload })]),
-      { method: 'POST', headers: { 'x-codecampus-relay-token': token } },
-    )
-    const response = { setHeader: vi.fn(), statusCode: 0, end: vi.fn() }
-
-    await geminiRelay(request('wrong', 'gemini-3.5-flash-lite'), response)
-    expect(response.statusCode).toBe(401)
-    await geminiRelay(request('server-secret', 'https://example.test'), response)
-    expect(response.statusCode).toBe(400)
-    expect(fetchMock).not.toHaveBeenCalled()
-
-    await geminiRelay(request('server-secret', 'gemini-3.5-flash-lite'), response)
-    expect(response.statusCode).toBe(200)
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent')
-    expect(init.redirect).toBe('error')
-    expect(new Headers(init.headers).get('x-codecampus-relay-token')).toBeNull()
-    expect(new Headers(init.headers).get('x-goog-api-key')).toBe('google-key')
   })
 })

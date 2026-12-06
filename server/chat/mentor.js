@@ -1,3 +1,5 @@
+const OLLAMA_CHAT_URL = 'https://ollama.com/api/chat'
+
 export const SYSTEM_PROMPT = [
   'You are NIBI, a Socratic programming mentor for the current CodeCampus problem.',
   'Answer the latest question in its language, using the interface language when ambiguous.',
@@ -19,11 +21,11 @@ export function sanitizeHistory(history) {
 }
 
 export async function requestMentorReply(config, { problem, question, history, language }) {
-  const geminiKey = config.geminiApiKey?.trim()
-  const relay = config.geminiRelayUrl?.trim()
-  const relayToken = config.geminiRelayToken?.trim()
-  if (relay && (!relay.startsWith('https://') || !relayToken)) return null
-  if (!relay && (!geminiKey || geminiKey === 'your_gemini_api_key_here')) return null
+  const ollamaKey = config.ollamaApiKey.trim()
+  const geminiKey = config.geminiApiKey.trim()
+  const provider = geminiKey && geminiKey !== 'your_gemini_api_key_here' ? 'gemini'
+    : ollamaKey && ollamaKey !== 'your_ollama_api_key_here' ? 'ollama' : null
+  if (!provider) return null
 
   const context = [
     SYSTEM_PROMPT,
@@ -34,12 +36,17 @@ export async function requestMentorReply(config, { problem, question, history, l
     `Constraints: ${problem.constraints_text || 'None listed'}`,
   ].join('\n')
   const messages = [...history, { role: 'user', content: question }]
+  const ollama = provider === 'ollama'
   const geminiModels = config.geminiModel === 'gemini-3.5-flash'
     ? [config.geminiModel, 'gemini-3.5-flash-lite'] : [config.geminiModel]
-  const headers = relay
-    ? { 'Content-Type': 'application/json', 'x-codecampus-relay-token': relayToken }
-    : { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey }
-  const payload = {
+  const credentials = ollama ? { Authorization: `Bearer ${ollamaKey}` } : { 'x-goog-api-key': geminiKey }
+  const payload = ollama ? {
+    model: config.ollamaModel,
+    messages: [{ role: 'system', content: context }, ...messages],
+    stream: false,
+    think: false,
+    options: { temperature: 0.25, num_predict: 420 },
+  } : {
     systemInstruction: { parts: [{ text: context }] },
     contents: messages.map(({ role, content }) => ({
       role: role === 'assistant' ? 'model' : 'user', parts: [{ text: content }],
@@ -50,15 +57,15 @@ export async function requestMentorReply(config, { problem, question, history, l
   }
 
   const deadline = AbortSignal.timeout(16_000)
-  for (const model of geminiModels) {
+  for (const model of ollama ? [config.ollamaModel] : geminiModels) {
     try {
-      const url = relay || `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+      const url = ollama ? OLLAMA_CHAT_URL
+        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
       const response = await fetch(url, {
         method: 'POST',
-        headers,
-        redirect: 'error',
+        headers: { 'Content-Type': 'application/json', ...credentials },
         signal: deadline,
-        body: JSON.stringify(relay ? { model, payload } : payload),
+        body: JSON.stringify(payload),
       })
       if (!response.ok) {
         const failure = await response.json().catch(() => null)
@@ -67,20 +74,21 @@ export async function requestMentorReply(config, { problem, question, history, l
         const locationBlocked = typeof failure?.error?.message === 'string' &&
           /location is not supported/i.test(failure.error.message)
         const code = locationBlocked ? 'LOCATION_NOT_SUPPORTED' : /^[A-Z_]{1,50}$/.test(reason) ? reason : ''
-        console.warn(`[NIBI] gemini (${model}) returned HTTP ${response.status}${code ? ` (${code})` : ''}`)
-        if (response.status === 429 || response.status >= 500) continue
+        console.warn(`[NIBI] ${provider} (${model}) returned HTTP ${response.status}${code ? ` (${code})` : ''}`)
+        if (!ollama && (response.status === 400 || response.status === 429 || response.status >= 500)) continue
         return null
       }
       const data = await response.json()
-      const reply = data?.candidates?.[0]?.content?.parts?.filter((part) => typeof part?.text === 'string' && !part.thought).map(({ text }) => text).join('')
+      const reply = ollama ? data?.message?.content
+        : data?.candidates?.[0]?.content?.parts?.filter((part) => typeof part?.text === 'string' && !part.thought).map(({ text }) => text).join('')
       if (typeof reply !== 'string' || !reply.trim() || reply.length > 2600) return null
       const fences = reply.match(/^\s*(?:```|~~~)/gm) || []
       const block = reply.match(/^\s*(```|~~~)[^\n]*\n([\s\S]*?)^\s*\1\s*$/m)?.[2]
       if (fences.length && (fences.length !== 2 || !block || block.trim().split('\n').length > 8)) return null
       if (/^\s*(?:class\s+Solution\b|def\s+solve\s*\(|(?:async\s+)?function\s+solve\s*\(|(?:const|let|var)\s+solve\s*=)/m.test(reply)) return null
-      return { reply: reply.trim(), source: 'gemini', model }
+      return { reply: reply.trim(), source: provider, ...(ollama ? {} : { model }) }
     } catch {
-      console.warn(`[NIBI] gemini (${model}) request failed`)
+      console.warn(`[NIBI] ${provider} (${model}) request failed`)
       if (deadline.aborted) break
     }
   }
