@@ -1,5 +1,3 @@
-const OLLAMA_CHAT_URL = 'https://ollama.com/api/chat'
-
 export const SYSTEM_PROMPT = [
   'You are NIBI, a Socratic programming mentor for the current CodeCampus problem.',
   'Answer the latest question in its language, using the interface language when ambiguous.',
@@ -20,12 +18,19 @@ export function sanitizeHistory(history) {
   })
 }
 
+// Gemini 3.5 Flash-Lite is on the Gemini API free tier. NIBI only ever calls this model and no
+// paid provider, so it costs nothing as long as the Google project behind the key has no billing.
+export const GEMINI_FREE_MODEL = 'gemini-3.5-flash-lite'
+const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_FREE_MODEL}:generateContent`
+
+export function hasMentorKey(config) {
+  const key = String(config.geminiApiKey || '').trim()
+  return Boolean(key) && key !== 'your_gemini_api_key_here'
+}
+
 export async function requestMentorReply(config, { problem, question, history, language }) {
-  const ollamaKey = config.ollamaApiKey.trim()
+  if (!hasMentorKey(config)) return null
   const geminiKey = config.geminiApiKey.trim()
-  const provider = geminiKey && geminiKey !== 'your_gemini_api_key_here' ? 'gemini'
-    : ollamaKey && ollamaKey !== 'your_ollama_api_key_here' ? 'ollama' : null
-  if (!provider) return null
 
   const context = [
     SYSTEM_PROMPT,
@@ -36,17 +41,7 @@ export async function requestMentorReply(config, { problem, question, history, l
     `Constraints: ${problem.constraints_text || 'None listed'}`,
   ].join('\n')
   const messages = [...history, { role: 'user', content: question }]
-  const ollama = provider === 'ollama'
-  const geminiModels = config.geminiModel === 'gemini-3.5-flash'
-    ? [config.geminiModel, 'gemini-3.5-flash-lite'] : [config.geminiModel]
-  const credentials = ollama ? { Authorization: `Bearer ${ollamaKey}` } : { 'x-goog-api-key': geminiKey }
-  const payload = ollama ? {
-    model: config.ollamaModel,
-    messages: [{ role: 'system', content: context }, ...messages],
-    stream: false,
-    think: false,
-    options: { temperature: 0.25, num_predict: 420 },
-  } : {
+  const payload = {
     systemInstruction: { parts: [{ text: context }] },
     contents: messages.map(({ role, content }) => ({
       role: role === 'assistant' ? 'model' : 'user', parts: [{ text: content }],
@@ -56,41 +51,34 @@ export async function requestMentorReply(config, { problem, question, history, l
     },
   }
 
-  const deadline = AbortSignal.timeout(16_000)
-  for (const model of ollama ? [config.ollamaModel] : geminiModels) {
-    try {
-      const url = ollama ? OLLAMA_CHAT_URL
-        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...credentials },
-        signal: deadline,
-        body: JSON.stringify(payload),
-      })
-      if (!response.ok) {
-        const failure = await response.json().catch(() => null)
-        const reason = failure?.error?.details?.find((detail) => typeof detail?.reason === 'string')?.reason
-          || failure?.error?.status
-        const locationBlocked = typeof failure?.error?.message === 'string' &&
-          /location is not supported/i.test(failure.error.message)
-        const code = locationBlocked ? 'LOCATION_NOT_SUPPORTED' : /^[A-Z_]{1,50}$/.test(reason) ? reason : ''
-        console.warn(`[NIBI] ${provider} (${model}) returned HTTP ${response.status}${code ? ` (${code})` : ''}`)
-        if (!ollama && (response.status === 400 || response.status === 429 || response.status >= 500)) continue
-        return null
-      }
-      const data = await response.json()
-      const reply = ollama ? data?.message?.content
-        : data?.candidates?.[0]?.content?.parts?.filter((part) => typeof part?.text === 'string' && !part.thought).map(({ text }) => text).join('')
-      if (typeof reply !== 'string' || !reply.trim() || reply.length > 2600) return null
-      const fences = reply.match(/^\s*(?:```|~~~)/gm) || []
-      const block = reply.match(/^\s*(```|~~~)[^\n]*\n([\s\S]*?)^\s*\1\s*$/m)?.[2]
-      if (fences.length && (fences.length !== 2 || !block || block.trim().split('\n').length > 8)) return null
-      if (/^\s*(?:class\s+Solution\b|def\s+solve\s*\(|(?:async\s+)?function\s+solve\s*\(|(?:const|let|var)\s+solve\s*=)/m.test(reply)) return null
-      return { reply: reply.trim(), source: provider, ...(ollama ? {} : { model }) }
-    } catch {
-      console.warn(`[NIBI] ${provider} (${model}) request failed`)
-      if (deadline.aborted) break
+  try {
+    const response = await fetch(GEMINI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+      signal: AbortSignal.timeout(16_000),
+      body: JSON.stringify(payload),
+    })
+    if (!response.ok) {
+      const failure = await response.json().catch(() => null)
+      const reason = failure?.error?.details?.find((detail) => typeof detail?.reason === 'string')?.reason
+        || failure?.error?.status
+      const locationBlocked = typeof failure?.error?.message === 'string' &&
+        /location is not supported/i.test(failure.error.message)
+      const code = locationBlocked ? 'LOCATION_NOT_SUPPORTED' : /^[A-Z_]{1,50}$/.test(reason) ? reason : ''
+      console.warn(`[NIBI] gemini (${GEMINI_FREE_MODEL}) returned HTTP ${response.status}${code ? ` (${code})` : ''}`)
+      return null
     }
+    const data = await response.json()
+    const reply = data?.candidates?.[0]?.content?.parts
+      ?.filter((part) => typeof part?.text === 'string' && !part.thought).map(({ text }) => text).join('')
+    if (typeof reply !== 'string' || !reply.trim() || reply.length > 2600) return null
+    const fences = reply.match(/^\s*(?:```|~~~)/gm) || []
+    const block = reply.match(/^\s*(```|~~~)[^\n]*\n([\s\S]*?)^\s*\1\s*$/m)?.[2]
+    if (fences.length && (fences.length !== 2 || !block || block.trim().split('\n').length > 8)) return null
+    if (/^\s*(?:class\s+Solution\b|def\s+solve\s*\(|(?:async\s+)?function\s+solve\s*\(|(?:const|let|var)\s+solve\s*=)/m.test(reply)) return null
+    return { reply: reply.trim(), source: 'gemini', model: GEMINI_FREE_MODEL }
+  } catch {
+    console.warn(`[NIBI] gemini (${GEMINI_FREE_MODEL}) request failed`)
+    return null
   }
-  return null
 }

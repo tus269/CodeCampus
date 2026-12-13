@@ -26,6 +26,8 @@ export function ChatAssistant({
   const [loading, setLoading] = useState(false)
   const [historyLoading, setHistoryLoading] = useState(true)
   const [hasError, setHasError] = useState(false)
+  // Server message for a known limit (e.g. today's free AI requests are used up)
+  const [limitMessage, setLimitMessage] = useState('')
   const busy = loading || historyLoading
   const listRef = useRef<HTMLDivElement>(null)
 
@@ -77,6 +79,7 @@ export function ChatAssistant({
     setMessages((prev) => [...prev, { role: 'user', content: trimmed }])
     setInput('')
     setHasError(false)
+    setLimitMessage('')
     setLoading(true)
 
     try {
@@ -86,7 +89,13 @@ export function ChatAssistant({
         credentials: 'same-origin',
         body: JSON.stringify({ problem_id: problemId, message: trimmed, history, language }),
       })
-      if (!response.ok) throw new Error('Chat request failed')
+      if (!response.ok) {
+        if (response.status === 429) {
+          const failure = await response.json().catch(() => null)
+          if (typeof failure?.error === 'string') setLimitMessage(failure.error)
+        }
+        throw new Error('Chat request failed')
+      }
       const data = await response.json()
       if (typeof data.reply !== 'string' || !data.reply.trim()) throw new Error('Empty chat reply')
       setMessages((prev) => [...prev, { role: 'assistant', content: data.reply }])
@@ -181,7 +190,7 @@ export function ChatAssistant({
             {t('chat.sendBtn')}
           </Button>
         </form>
-        {hasError && <p className="oj-chat-error" role="alert">{t('chat.requestError')}</p>}
+        {hasError && <p className="oj-chat-error" role="alert">{limitMessage || t('chat.requestError')}</p>}
       </div>
     </div>
   )

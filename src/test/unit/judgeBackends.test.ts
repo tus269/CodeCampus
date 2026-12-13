@@ -10,7 +10,7 @@ import { createApiMiddleware, createRequestHandler } from '../../../server/index
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
-import { evaluateSubmission, gradeEnvelope, isLocalJudgeAllowed, judge0AuthHeaders } from '../../../server/judge/evaluator.js'
+import { evaluateSubmission, gradeEnvelope, isLocalJudgeAllowed, judge0AuthHeaders, resolveJudgeMode } from '../../../server/judge/evaluator.js'
 
 const TWO_SUM_CASES = [
   { caseIndex: 1, args: [[2, 7, 11, 15], 9], expected: [0, 1], isSample: true, compareMode: 'exact' },
@@ -309,32 +309,41 @@ describe('Judge0 hosting and the Vercel guard', () => {
     vi.unstubAllGlobals()
   })
 
-  it('uses RapidAPI headers for RapidAPI-hosted Judge0 and X-Auth-Token otherwise', () => {
-    expect(judge0AuthHeaders('https://judge0-ce.p.rapidapi.com', 'k1')).toEqual({
-      'X-RapidAPI-Key': 'k1',
-      'X-RapidAPI-Host': 'judge0-ce.p.rapidapi.com',
-    })
-    expect(judge0AuthHeaders('https://judge0.example.edu', 'k2')).toEqual({ 'X-Auth-Token': 'k2' })
-    expect(judge0AuthHeaders('https://judge0-ce.p.rapidapi.com', '')).toEqual({})
-  })
-
-  it('sends the RapidAPI headers on a real submission', async () => {
+  it('sends X-Auth-Token to a self-hosted Judge0', async () => {
+    expect(judge0AuthHeaders('k2')).toEqual({ 'X-Auth-Token': 'k2' })
+    expect(judge0AuthHeaders('')).toEqual({})
     const requests = installFakeJudge0()
     const verdict = await evaluateSubmission({
       language: 'JavaScript',
       code: CORRECT_JS,
       testCases: TWO_SUM_CASES,
-      judge0Url: 'https://judge0-ce.p.rapidapi.com',
-      judge0ApiKey: 'rapid-key',
+      judge0Url: 'https://judge0.example.edu',
+      judge0ApiKey: 'self-hosted-token',
     })
     expect(verdict.status).toBe('Accepted')
-    expect(requests[0].headers).toMatchObject({ 'X-RapidAPI-Key': 'rapid-key', 'X-RapidAPI-Host': 'judge0-ce.p.rapidapi.com' })
+    expect(requests[0].headers).toMatchObject({ 'X-Auth-Token': 'self-hosted-token' })
   })
 
-  it('reports a used-up daily quota (429) as a 503 the UI can explain', async () => {
+  it('never calls the paid RapidAPI Judge0, even when it is configured', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const verdict = await evaluateSubmission({
+      language: 'JavaScript',
+      code: CORRECT_JS,
+      testCases: TWO_SUM_CASES,
+      judge0Url: 'https://judge0-ce.p.rapidapi.com',
+      judge0ApiKey: 'paid-key',
+      allowLocalJudge: true,
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(verdict.judgeMode).not.toBe('judge0')
+    expect(resolveJudgeMode({ JUDGE0_API_URL: 'https://judge0-ce.p.rapidapi.com', NODE_ENV: 'production' })).toBe('browser')
+  })
+
+  it('reports a busy Judge0 (429) as a 503 the UI can explain', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 429, json: async () => ({}) })))
     await expect(
-      evaluateSubmission({ language: 'JavaScript', code: CORRECT_JS, testCases: TWO_SUM_CASES, judge0Url: 'https://judge0-ce.p.rapidapi.com', judge0ApiKey: 'k' })
+      evaluateSubmission({ language: 'JavaScript', code: CORRECT_JS, testCases: TWO_SUM_CASES, judge0Url: 'https://judge0.example.edu', judge0ApiKey: 'k' })
     ).rejects.toMatchObject({ status: 503 })
   })
 

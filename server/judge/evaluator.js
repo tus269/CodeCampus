@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
+import { usableJudge0Url } from '../config/env.js'
 
 const JUDGE0_LANG_IDS = {
   python: 71, // Python 3
@@ -48,22 +49,9 @@ export function isLocalJudgeAllowed(env = process.env) {
   return env.NODE_ENV !== 'production' || env.ALLOW_UNSAFE_LOCAL_JUDGE === 'true'
 }
 
-/**
- * Auth headers for the configured Judge0. RapidAPI's hosted Judge0 CE (host *.rapidapi.com)
- * expects X-RapidAPI-Key/X-RapidAPI-Host; a self-hosted Judge0 uses X-Auth-Token.
- */
-export function judge0AuthHeaders(judge0Url, judge0ApiKey) {
-  if (!judge0ApiKey) return {}
-  let host = ''
-  try {
-    host = new URL(judge0Url).host
-  } catch {
-    host = ''
-  }
-  if (/\.rapidapi\.com$/i.test(host)) {
-    return { 'X-RapidAPI-Key': judge0ApiKey, 'X-RapidAPI-Host': host }
-  }
-  return { 'X-Auth-Token': judge0ApiKey }
+/** Auth header for a self-hosted Judge0 (AUTHN_TOKEN in judge0.conf). */
+export function judge0AuthHeaders(judge0ApiKey) {
+  return judge0ApiKey ? { 'X-Auth-Token': judge0ApiKey } : {}
 }
 
 const toBase64 = (text) => Buffer.from(String(text), 'utf8').toString('base64')
@@ -504,7 +492,7 @@ async function runPythonLocally({ code, cases, limitMs }) {
 
 async function runOnJudge0({ lang, code, cases, limitMs, judge0Url, judge0ApiKey }) {
   const nonce = newNonce()
-  const headers = { 'Content-Type': 'application/json', ...judge0AuthHeaders(judge0Url, judge0ApiKey) }
+  const headers = { 'Content-Type': 'application/json', ...judge0AuthHeaders(judge0ApiKey) }
 
   // Judge0 CE caps cpu_time_limit at 15 s and wall_time_limit at 20 s by default.
   const cpuSeconds = Math.max(1, Math.min(15, (limitMs * Math.max(1, cases.length)) / 1000 + 1))
@@ -525,10 +513,10 @@ async function runOnJudge0({ lang, code, cases, limitMs, judge0Url, judge0ApiKey
   })
 
   if (!response.ok) {
-    // 429 = the hosted plan's daily quota is used up
+    // 429 = the Judge0 server is busy (its own rate limit)
     const err = new Error(
       response.status === 429
-        ? 'Máy chấm đã hết lượt chấm trong hôm nay. Vui lòng thử lại sau.'
+        ? 'Máy chấm đang quá tải. Vui lòng thử lại sau.'
         : `Máy chấm Judge0 trả lỗi (${response.status}). Vui lòng thử lại sau.`
     )
     err.status = response.status === 429 ? 503 : 502
@@ -615,10 +603,12 @@ export async function evaluateSubmission({
   testCases = [],
   samples = [],
   timeLimitMs = 1000,
-  judge0Url = process.env.JUDGE0_API_URL || '',
+  judge0Url: requestedJudge0Url = process.env.JUDGE0_API_URL || '',
   judge0ApiKey = process.env.JUDGE0_API_KEY || '',
   allowLocalJudge = isLocalJudgeAllowed(),
 }) {
+  // A paid (RapidAPI) Judge0 is never called
+  const judge0Url = usableJudge0Url(requestedJudge0Url)
   const effectiveCases =
     Array.isArray(testCases) && testCases.length > 0
       ? testCases
@@ -705,7 +695,7 @@ export async function evaluateSubmission({
  * (development and tests), otherwise the submitter's browser.
  */
 export function resolveJudgeMode(env = process.env) {
-  if (env.JUDGE0_API_URL) return 'judge0'
+  if (usableJudge0Url(env.JUDGE0_API_URL)) return 'judge0'
   if (env.JUDGE_MODE === 'browser') return 'browser'
   return isLocalJudgeAllowed(env) ? 'local' : 'browser'
 }

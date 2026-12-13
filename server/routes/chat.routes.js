@@ -1,7 +1,7 @@
 // File: server/routes/chat.routes.js
 // Endpoint: GET /api/chat?problem_id=... & POST /api/chat
 import { getEnvConfig } from '../config/env.js'
-import { requestMentorReply, sanitizeHistory } from '../chat/mentor.js'
+import { hasMentorKey, requestMentorReply, sanitizeHistory } from '../chat/mentor.js'
 import { createRateLimiter, getClientIp, readJsonBody, sendError, sendJson } from '../utils/http.js'
 import { getSessionUser } from './auth.routes.js'
 
@@ -13,6 +13,27 @@ export async function getChatHistory(db, problemId, userId = null) {
   const pid = Number(problemId) || 2
   return (await db.all('SELECT id, problem_id, role, content, create_time FROM chat_messages WHERE problem_id = ? AND user_id = ? ORDER BY id DESC LIMIT 50', pid, Number(userId)))
     .reverse()
+}
+
+/** Today's date where Gemini API daily quotas reset (Pacific time). */
+function quotaDay(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(now)
+}
+
+/**
+ * Counts one Gemini request against today's cap. Returns false once the cap is reached, so NIBI
+ * never goes past the free tier's daily quota. The count lives in the database, so it holds across
+ * serverless instances.
+ */
+export async function reserveMentorRequest(db, dailyLimit) {
+  if (dailyLimit <= 0) return false
+  const row = await db.get(
+    `INSERT INTO ai_usage (day, requests) VALUES (?, 1)
+     ON CONFLICT(day) DO UPDATE SET requests = requests + 1
+     RETURNING requests`,
+    quotaDay()
+  )
+  return Number(row?.requests) <= dailyLimit
 }
 
 export async function processChatTurn(db, body, { userId = null } = {}) {
@@ -37,7 +58,14 @@ export async function processChatTurn(db, body, { userId = null } = {}) {
     history: sanitizeHistory(userId ? (await getChatHistory(db, pid, userId)) : history),
     language: language === 'en' ? 'en' : 'vi',
   }
-  const result = await requestMentorReply(getEnvConfig(), context)
+  const config = getEnvConfig()
+  if (hasMentorKey(config) && !(await reserveMentorRequest(db, config.geminiDailyLimit))) {
+    const message = context.language === 'vi'
+      ? 'Trợ lý AI đã dùng hết lượt miễn phí hôm nay. Vui lòng quay lại vào ngày mai.'
+      : 'The AI mentor has used up today\'s free requests. Please come back tomorrow.'
+    throw Object.assign(new Error(message), { status: 429 })
+  }
+  const result = await requestMentorReply(config, context)
   if (!result) {
     const message = context.language === 'vi'
       ? 'Trợ lý AI tạm thời chưa thể trả lời. Vui lòng thử lại sau.'

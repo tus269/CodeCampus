@@ -18,7 +18,7 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
 
 - **Socratic AI Mentor (NIBI):**
   - Integrated directly into the coding workspace.
-  - NIBI uses Gemini or Ollama Cloud via `/api/chat`, with Gemini preferred when configured. The configured model can share short code examples. The API returns a temporary-unavailable error if no model can answer.
+  - NIBI calls only Gemini 3.5 Flash-Lite (Gemini API free tier) through `/api/chat`, with a database-backed daily cap that stops before the free quota. It can share short code examples, and reports that it is unavailable when the model cannot answer.
   - Configured with pedagogical system prompts to guide algorithmic thinking, explain edge cases, and analyze Big-O complexity without spoiling solutions.
 
 - **RPG Gamification & Progression:**
@@ -50,7 +50,7 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
 | :--- | :--- |
 | **Frontend** | React 19, TypeScript 5.7, Tailwind CSS v4, Vite 8 |
 | **Backend** | Node.js 22+, `node:http`, `node:sqlite` (SQLite3) |
-| **AI Integration** | Google Gemini REST API (configurable model) |
+| **AI Integration** | Google Gemini REST API (`gemini-3.5-flash-lite`, free tier) |
 | **Testing** | Vitest 5, React Testing Library, jsdom, Playwright |
 | **Linting & Formatting** | oxlint, oxfmt |
 | **CI / DevOps** | GitHub Actions, Docker (Node 24 Alpine), Lighthouse CI |
@@ -157,13 +157,11 @@ Available environment variables:
 | `PORT` | `3001` | Port for the unified backend server and API endpoints |
 | `DB_PATH` | `./database/oj.sqlite` | Filepath for the SQLite database instance (local / Docker with a volume) |
 | `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` | *(empty)* | Use [Turso](https://turso.tech) (libSQL over HTTP) instead of the local file. **Required on serverless hosts such as Vercel**, which have no persistent disk |
-| `OLLAMA_API_KEY` | *(Optional)* | Backend-only key for [Ollama Cloud](https://docs.ollama.com/api/authentication). Never configure it on the frontend. |
-| `OLLAMA_MODEL` | `gemma4:31b` | Model name for the Ollama Cloud chat API. |
-| `GEMINI_API_KEY` | *(Optional)* | Backend-only key for Gemini, the preferred provider when configured. |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model id used by the AI Mentor |
+| `GEMINI_API_KEY` | *(Optional)* | Backend-only key for Gemini, NIBI's only provider. Without it NIBI reports it is unavailable |
+| `GEMINI_DAILY_LIMIT` | `200` | Most Gemini requests NIBI makes per day (Pacific time, when Gemini quotas reset). Further questions get a "come back tomorrow" message. The model is fixed to `gemini-3.5-flash-lite` |
 | `ALLOWED_ORIGINS` | prod: `https://codecampus.edu.vn` | Comma-separated CORS allowlist (`*` is ignored) |
 | `HSTS_MAX_AGE` | `300` | HSTS `max-age` in seconds |
-| `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Optional Judge0 endpoint, which runs code on a server instead of in the browser. A `*.rapidapi.com` URL gets `X-RapidAPI-*` headers (RapidAPI's Judge0 is paid per submission); anything else gets `X-Auth-Token` (self-hosted) |
+| `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Optional self-hosted Judge0 (key sent as `X-Auth-Token`), which runs code on a server instead of in the browser. Paid hosted Judge0 (`*.rapidapi.com`) is refused |
 | `JUDGE_MODE` | *(auto)* | Set to `browser` to force browser judging, e.g. to try it in development |
 | `ALLOW_UNSAFE_LOCAL_JUDGE` | `false` | Allow in-process JS/Python judging when `NODE_ENV=production`. These sandboxes are **not** a security boundary. **Ignored on Vercel**, where local judging is always off |
 | `TRUST_PROXY` | `false` | Read the client IP from `X-Forwarded-For` (rightmost hop). Enable only behind your own reverse proxy |
@@ -274,10 +272,10 @@ Also set `NODE_ENV=production`, `TRUST_PROXY=true`, `ALLOWED_ORIGINS=https://<yo
 | :--- | :--- | :--- |
 | Vercel | Hobby (non-commercial) | The project is paused until the next cycle; there is no overage billing |
 | Turso | Free (no card) | Nothing is billed without a card on file; overages exist only on paid plans |
-| Gemini API | Free tier, `gemini-3.5-flash-lite` | Requests get `429` and NIBI reports it is unavailable. Keep billing off on the Google Cloud project that owns the key, or usage is charged |
+| Gemini API | Free tier, `gemini-3.5-flash-lite` only | NIBI stops at `GEMINI_DAILY_LIMIT`; past Google's own quota requests get `429`. Keep billing off on the Google Cloud project that owns the key: that is what makes Google never charge |
 | Judging | In the browser | Nothing to pay |
 
-Do **not** set `OLLAMA_API_KEY` on a free deployment: Ollama Cloud bills per token, and it is used whenever no Gemini key is set.
+The code calls no paid service: Ollama Cloud support was removed and a RapidAPI Judge0 URL is ignored.
 
 To run the test suite through the same libSQL driver Turso uses: `DB_DRIVER=libsql pnpm test`.
 
