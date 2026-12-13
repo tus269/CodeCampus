@@ -15,7 +15,7 @@ import { CONTEST_IDS, LESSON_IDS } from '../../../server/config/contentIds.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { sendError } from '../../../server/utils/http.js'
 
-type Db = { prepare: (sql: string) => { get: (...a: unknown[]) => any; run: (...a: unknown[]) => any } }
+type Db = { get: (sql: string, ...a: unknown[]) => Promise<any>; all: (sql: string, ...a: unknown[]) => Promise<any[]>; run: (sql: string, ...a: unknown[]) => Promise<any> }
 
 describe('Community vote counts & write rate limits', () => {
   let tmpDir = ''
@@ -36,14 +36,14 @@ describe('Community vote counts & write rate limits', () => {
   const register = async (username: string) =>
     (await call('POST', '/api/auth/register', { username, email: `${username}@example.test`, password: 'Testpass123' }))
       .cookie as string
-  const voteRows = (postId: number) =>
-    db.prepare('SELECT COUNT(*) AS c FROM community_post_votes WHERE post_id = ?').get(postId).c
-  const column = (postId: number) => db.prepare('SELECT upvotes FROM community_posts WHERE id = ?').get(postId).upvotes
+  const voteRows = async (postId: number) =>
+    (await db.get('SELECT COUNT(*) AS c FROM community_post_votes WHERE post_id = ?', postId)).c
+  const column = async (postId: number) => (await db.get('SELECT upvotes FROM community_posts WHERE id = ?', postId)).upvotes
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-community-'))
     dbPath = path.join(tmpDir, 'test.sqlite')
-    db = initDatabase(dbPath)
+    db = (await initDatabase(dbPath))
     server = http.createServer(
       createRequestHandler({
         apiMiddleware: createApiMiddleware(db),
@@ -58,7 +58,7 @@ describe('Community vote counts & write rate limits', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -68,15 +68,15 @@ describe('Community vote counts & write rate limits', () => {
     const created = await call('POST', '/api/community/posts', { title: 'Vote test', excerpt: 'Body text here' }, author)
     const postId = created.json.post.id
     expect(created.json.post.upvotes).toBe(0)
-    expect(voteRows(postId)).toBe(0)
+    expect((await voteRows(postId))).toBe(0)
 
     expect((await call('POST', `/api/community/posts/${postId}/vote`, undefined, author)).json.upvotes).toBe(1)
     expect((await call('POST', `/api/community/posts/${postId}/vote`, undefined, voter)).json.upvotes).toBe(2)
     expect((await call('POST', `/api/community/posts/${postId}/vote`, undefined, author)).json.upvotes).toBe(1)
 
     expect((await call('DELETE', '/api/auth/account', { password: 'Testpass123' }, voter)).status).toBe(200)
-    expect(voteRows(postId)).toBe(0)
-    expect(column(postId)).toBe(0)
+    expect((await voteRows(postId))).toBe(0)
+    expect((await column(postId))).toBe(0)
     const listed = (await call('GET', '/api/community/posts')).json.posts.find((p: any) => p.id === postId)
     expect(listed.upvotes).toBe(0)
   })
@@ -112,24 +112,20 @@ describe('Community vote counts & write rate limits', () => {
 })
 
 describe('Migration 007 repairs drifted vote counts', () => {
-  it('recomputes upvotes from the votes table', () => {
+  it('recomputes upvotes from the votes table', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-m7-'))
     const file = path.join(tmp, 'm.sqlite')
     try {
-      const mdb = initDatabase(file) as Db
-      mdb.prepare("INSERT INTO users (username, email) VALUES ('m7user', 'm7@example.test')").run()
-      const uid = mdb.prepare("SELECT id FROM users WHERE username = 'm7user'").get().id
-      mdb
-        .prepare(
-          "INSERT INTO community_posts (user_id, author_name, category, title, excerpt, upvotes) VALUES (?, 'x', 'Study Notes', 't', 'e', 7)"
-        )
-        .run(uid)
+      const mdb = (await initDatabase(file)) as Db
+      await mdb.run("INSERT INTO users (username, email) VALUES ('m7user', 'm7@example.test')")
+      const uid = (await mdb.get("SELECT id FROM users WHERE username = 'm7user'")).id
+      await mdb.run("INSERT INTO community_posts (user_id, author_name, category, title, excerpt, upvotes) VALUES (?, 'x', 'Study Notes', 't', 'e', 7)", uid)
       // Simulate a database from before the fix: un-apply 007 and run it again on reopen
-      mdb.prepare("DELETE FROM schema_migrations WHERE filename = '007_resync_post_upvotes.sql'").run()
-      closeDatabase(file)
-      const reopened = initDatabase(file) as Db
-      expect(reopened.prepare('SELECT upvotes FROM community_posts').get().upvotes).toBe(0)
-      closeDatabase(file)
+      await mdb.run("DELETE FROM schema_migrations WHERE filename = '007_resync_post_upvotes.sql'")
+      await closeDatabase(file)
+      const reopened = (await initDatabase(file)) as Db
+      expect((await reopened.get('SELECT upvotes FROM community_posts')).upvotes).toBe(0)
+      await closeDatabase(file)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
@@ -168,7 +164,7 @@ describe('Progress ids, leaderboard and error responses', () => {
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-progress-'))
     dbPath = path.join(tmpDir, 'test.sqlite')
-    const db = initDatabase(dbPath)
+    const db = (await initDatabase(dbPath))
     server = http.createServer(
       createRequestHandler({ apiMiddleware: createApiMiddleware(db), distDir: path.join(tmpDir, 'nd'), db, allowedOrigins: [] })
     )
@@ -178,7 +174,7 @@ describe('Progress ids, leaderboard and error responses', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 

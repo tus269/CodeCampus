@@ -2,6 +2,7 @@
 // Unified Production & Development API Server (Node.js HTTP + SQLite WAL + Auth + Judge + Static SPA)
 import fs from 'node:fs'
 import http from 'node:http'
+import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { getEnvConfig } from './config/env.js'
 import { closeDatabase, initDatabase } from './db/sqlite.js'
@@ -24,13 +25,23 @@ import {
 const SERVER_STARTED_AT = Date.now()
 
 export function createApiMiddleware(customDb) {
-  const db = customDb || initDatabase()
-  const authMiddleware = createAuthMiddleware(db)
-  const chatMiddleware = createChatMiddleware(db)
-  const communityMiddleware = createCommunityMiddleware(db)
-  const problemsMiddleware = createProblemsMiddleware(db)
+  // The database opens asynchronously (Turso over HTTP, or a local SQLite file + migrations);
+  // build the route handlers once it is ready. customDb may be a database or a promise of one.
+  const handlers = Promise.resolve(customDb || initDatabase()).then((db) => ({
+    authMiddleware: createAuthMiddleware(db),
+    chatMiddleware: createChatMiddleware(db),
+    communityMiddleware: createCommunityMiddleware(db),
+    problemsMiddleware: createProblemsMiddleware(db),
+  }))
+  // Keep an open-failure from becoming an unhandled rejection; each request reports it instead
+  handlers.catch(() => {})
 
-  const route = (req, res, next) => {
+  const route = async (req, res, next) => {
+    if (!req.url?.startsWith('/api/')) {
+      if (next) return next()
+      return undefined
+    }
+    const { authMiddleware, chatMiddleware, communityMiddleware, problemsMiddleware } = await handlers
     if (req.url?.startsWith('/api/auth')) {
       return authMiddleware(req, res, next)
     }
@@ -96,7 +107,7 @@ export function createRequestHandler({
   const scriptHashes = computeInlineScriptHashes(htmlForHash)
   const csp = buildContentSecurityPolicy({ scriptHashes })
 
-  return (req, res) => {
+  return async (req, res) => {
     const startMs = performance.now()
     if (req.url?.startsWith('/api/') || req.url === '/healthz') {
       res.on('finish', () => {
@@ -119,10 +130,11 @@ export function createRequestHandler({
 
     // Liveness / Readiness healthcheck endpoint for load balancers & containers
     const cleanUrl = (req.url || '/').split('?')[0]
-    if (cleanUrl === '/healthz' && req.method === 'GET') {
+    // /api/healthz too: serverless hosts such as Vercel only route /api/* to this server
+    if ((cleanUrl === '/healthz' || cleanUrl === '/api/healthz') && req.method === 'GET') {
       try {
-        const activeDb = db || initDatabase()
-        activeDb.prepare('SELECT 1 AS ok').get()
+        const activeDb = await (db || initDatabase())
+        await activeDb.get('SELECT 1 AS ok')
         const { judge0ApiUrl } = getEnvConfig()
         return sendJson(req, res, 200, {
           status: 'ok',
@@ -192,6 +204,11 @@ export function createRequestHandler({
 export function startServer() {
   const { port, allowedOrigins, hstsMaxAge, isProduction } = getEnvConfig()
   const db = initDatabase()
+  // Fail fast on a database that cannot be opened or migrated
+  db.catch((err) => {
+    console.error('[CodeCampus Server] Database initialisation failed:', err)
+    process.exit(1)
+  })
   const apiMiddleware = createApiMiddleware(db)
   const distDir = path.resolve(process.cwd(), 'dist')
 
@@ -208,12 +225,10 @@ export function startServer() {
   const shutdown = (signal) => {
     console.log(`[CodeCampus Server] Received ${signal}, shutting down gracefully...`)
     server.close(() => {
-      closeDatabase()
-      process.exit(0)
+      closeDatabase().finally(() => process.exit(0))
     })
     setTimeout(() => {
-      closeDatabase()
-      process.exit(1)
+      closeDatabase().finally(() => process.exit(1))
     }, 5000).unref()
   }
   process.once('SIGTERM', () => shutdown('SIGTERM'))
@@ -222,10 +237,9 @@ export function startServer() {
   return server
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/').replace(/^\//, '')}`
-) {
+// Start only when run directly (node server/index.js), not when imported. pathToFileURL encodes
+// the path the same way import.meta.url does, so paths with spaces or accents also match.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   startServer()
 }
 

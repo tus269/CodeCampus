@@ -21,7 +21,7 @@ describe('Authentication & user account management', () => {
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codecampus-acct-'))
     dbPath = path.join(tmpDir, 'acct.sqlite')
-    const db = initDatabase(dbPath)
+    const db = (await initDatabase(dbPath))
     const apiMiddleware = createApiMiddleware(db)
     const handler = createRequestHandler({
       apiMiddleware,
@@ -44,7 +44,7 @@ describe('Authentication & user account management', () => {
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 

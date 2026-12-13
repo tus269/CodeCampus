@@ -8,14 +8,10 @@ import { getSessionUser } from './auth.routes.js'
 const MAX_CHAT_BODY_BYTES = 32 * 1024
 const MAX_QUESTION_LENGTH = 1500
 
-export function getChatHistory(db, problemId, userId = null) {
+export async function getChatHistory(db, problemId, userId = null) {
   if (!userId) return []
   const pid = Number(problemId) || 2
-  return db
-    .prepare(
-      'SELECT id, problem_id, role, content, create_time FROM chat_messages WHERE problem_id = ? AND user_id = ? ORDER BY id DESC LIMIT 50'
-    )
-    .all(pid, Number(userId))
+  return (await db.all('SELECT id, problem_id, role, content, create_time FROM chat_messages WHERE problem_id = ? AND user_id = ? ORDER BY id DESC LIMIT 50', pid, Number(userId)))
     .reverse()
 }
 
@@ -30,9 +26,7 @@ export async function processChatTurn(db, body, { userId = null } = {}) {
     throw Object.assign(new Error('Câu hỏi phải có từ 1 đến 1500 ký tự.'), { status: 400 })
   }
 
-  const problem = db.prepare(
-    'SELECT title, description, input_description, output_description, constraints_text, difficulty FROM problems WHERE id = ?'
-  ).get(pid)
+  const problem = (await db.get('SELECT title, description, input_description, output_description, constraints_text, difficulty FROM problems WHERE id = ?', pid))
   if (!problem) {
     throw Object.assign(new Error('Không tìm thấy bài tập.'), { status: 404 })
   }
@@ -40,7 +34,7 @@ export async function processChatTurn(db, body, { userId = null } = {}) {
   const context = {
     problem,
     question,
-    history: sanitizeHistory(userId ? getChatHistory(db, pid, userId) : history),
+    history: sanitizeHistory(userId ? (await getChatHistory(db, pid, userId)) : history),
     language: language === 'en' ? 'en' : 'vi',
   }
   const result = await requestMentorReply(getEnvConfig(), context)
@@ -52,13 +46,11 @@ export async function processChatTurn(db, body, { userId = null } = {}) {
   }
 
   if (userId) {
-    db.prepare(
-      `INSERT INTO chat_messages (problem_id, user_id, role, content)
-       VALUES (?, ?, 'user', ?), (?, ?, 'assistant', ?)`
-    ).run(pid, Number(userId), question, pid, Number(userId), result.reply)
+    await db.run(`INSERT INTO chat_messages (problem_id, user_id, role, content)
+       VALUES (?, ?, 'user', ?), (?, ?, 'assistant', ?)`, pid, Number(userId), question, pid, Number(userId), result.reply)
   }
 
-  return { ...result, messages: getChatHistory(db, pid, userId) }
+  return { ...result, messages: (await getChatHistory(db, pid, userId)) }
 }
 
 export function createChatMiddleware(
@@ -80,13 +72,13 @@ export function createChatMiddleware(
       return next ? next() : undefined
     }
 
-    const session = getSessionUser(db, req)
+    const session = (await getSessionUser(db, req))
     const userId = session ? Number(session.userId) : null
 
     if (req.method === 'GET') {
       const problemId = urlObj.searchParams.get('problem_id') || 2
       try {
-        const messages = getChatHistory(db, problemId, userId)
+        const messages = (await getChatHistory(db, problemId, userId))
         return sendJson(req, res, 200, { messages })
       } catch (err) {
         return sendError(req, res, err, 'Không tải được lịch sử trò chuyện.')

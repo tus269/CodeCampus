@@ -39,21 +39,46 @@ export function verdictToResultCode(verdict) {
 
 /**
  * Local (in-process) judging is allowed outside production, or when explicitly opted in.
+ * Never on Vercel: there the judge would run user code in the same function that holds the
+ * deployment's secrets (AI provider keys, database token), and the local sandboxes are not a
+ * security boundary. Vercel sets VERCEL=1 for every function, so no opt-in can override this.
  */
 export function isLocalJudgeAllowed(env = process.env) {
+  if (env.VERCEL) return false
   return env.NODE_ENV !== 'production' || env.ALLOW_UNSAFE_LOCAL_JUDGE === 'true'
 }
 
 /**
+ * Auth headers for the configured Judge0. RapidAPI's hosted Judge0 CE (host *.rapidapi.com)
+ * expects X-RapidAPI-Key/X-RapidAPI-Host; a self-hosted Judge0 uses X-Auth-Token.
+ */
+export function judge0AuthHeaders(judge0Url, judge0ApiKey) {
+  if (!judge0ApiKey) return {}
+  let host = ''
+  try {
+    host = new URL(judge0Url).host
+  } catch {
+    host = ''
+  }
+  if (/\.rapidapi\.com$/i.test(host)) {
+    return { 'X-RapidAPI-Key': judge0ApiKey, 'X-RapidAPI-Host': host }
+  }
+  return { 'X-Auth-Token': judge0ApiKey }
+}
+
+const toBase64 = (text) => Buffer.from(String(text), 'utf8').toString('base64')
+const fromBase64 = (value) => (value ? Buffer.from(String(value), 'base64').toString('utf8') : '')
+
+/**
  * Load structured test cases from SQLite `problem_test_cases` for a problem.
  */
-export function getProblemTestCases(db, problemId, { sampleOnly = false } = {}) {
+export async function getProblemTestCases(db, problemId, { sampleOnly = false } = {}) {
   const pid = Number(problemId)
   const sql = sampleOnly
     ? 'SELECT case_index, args_json, expected_json, is_sample, compare_mode, description FROM problem_test_cases WHERE problem_id = ? AND is_sample = 1 ORDER BY case_index ASC'
     : 'SELECT case_index, args_json, expected_json, is_sample, compare_mode, description FROM problem_test_cases WHERE problem_id = ? ORDER BY case_index ASC'
 
-  const rows = db.prepare(sql).all(pid)
+  const rows = (await db.all(sql, pid))
   return rows.map((row) => ({
     caseIndex: Number(row.case_index),
     args: JSON.parse(row.args_json),
@@ -585,20 +610,20 @@ async function runPythonLocally({ code, cases, limitMs }) {
 
 async function runOnJudge0({ lang, code, cases, limitMs, judge0Url, judge0ApiKey }) {
   const nonce = newNonce()
-  const headers = { 'Content-Type': 'application/json' }
-  if (judge0ApiKey) headers['X-Auth-Token'] = judge0ApiKey
+  const headers = { 'Content-Type': 'application/json', ...judge0AuthHeaders(judge0Url, judge0ApiKey) }
 
   // Judge0 CE caps cpu_time_limit at 15 s and wall_time_limit at 20 s by default.
   const cpuSeconds = Math.max(1, Math.min(15, (limitMs * Math.max(1, cases.length)) / 1000 + 1))
-  const endpoint = `${judge0Url.replace(/\/+$/, '')}/submissions?base64_encoded=false&wait=true`
+  // base64 avoids Judge0 rejecting non-ASCII source, input or output
+  const endpoint = `${judge0Url.replace(/\/+$/, '')}/submissions?base64_encoded=true&wait=true`
   const response = await fetch(endpoint, {
     method: 'POST',
     headers,
     signal: AbortSignal.timeout(30_000),
     body: JSON.stringify({
-      source_code: lang === 'python' ? PYTHON_HARNESS : JS_JUDGE0_PROGRAM,
+      source_code: toBase64(lang === 'python' ? PYTHON_HARNESS : JS_JUDGE0_PROGRAM),
       language_id: JUDGE0_LANG_IDS[lang],
-      stdin: JSON.stringify({ code, cases, nonce, limitMs }),
+      stdin: toBase64(JSON.stringify({ code, cases, nonce, limitMs })),
       cpu_time_limit: cpuSeconds,
       wall_time_limit: Math.min(20, cpuSeconds * 2),
       memory_limit: LOCAL_MEMORY_LIMIT_MB * 1024,
@@ -606,12 +631,24 @@ async function runOnJudge0({ lang, code, cases, limitMs, judge0Url, judge0ApiKey
   })
 
   if (!response.ok) {
-    const err = new Error(`Máy chấm Judge0 trả lỗi (${response.status}). Vui lòng thử lại sau.`)
-    err.status = 502
+    // 429 = the hosted plan's daily quota is used up
+    const err = new Error(
+      response.status === 429
+        ? 'Máy chấm đã hết lượt chấm trong hôm nay. Vui lòng thử lại sau.'
+        : `Máy chấm Judge0 trả lỗi (${response.status}). Vui lòng thử lại sau.`
+    )
+    err.status = response.status === 429 ? 503 : 502
     throw err
   }
 
-  const data = await response.json()
+  const raw = await response.json()
+  const data = {
+    ...raw,
+    stdout: fromBase64(raw?.stdout),
+    stderr: fromBase64(raw?.stderr),
+    compile_output: fromBase64(raw?.compile_output),
+    message: fromBase64(raw?.message),
+  }
   const statusId = Number(data?.status?.id || 0)
   if (statusId === 5) return { phase: 'tle', elapsedMs: Math.round(Number(data?.time || 0) * 1000) }
   if (statusId === 6) return { phase: 'compile', detail: data?.compile_output || 'Compile Error' }

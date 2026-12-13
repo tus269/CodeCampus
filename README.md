@@ -151,15 +151,16 @@ Available environment variables:
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `PORT` | `3001` | Port for the unified backend server and API endpoints |
-| `DB_PATH` | `./database/oj.sqlite` | Filepath for the SQLite database instance |
+| `DB_PATH` | `./database/oj.sqlite` | Filepath for the SQLite database instance (local / Docker with a volume) |
+| `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` | *(empty)* | Use [Turso](https://turso.tech) (libSQL over HTTP) instead of the local file. **Required on serverless hosts such as Vercel**, which have no persistent disk |
 | `OLLAMA_API_KEY` | *(Optional)* | Backend-only key for [Ollama Cloud](https://docs.ollama.com/api/authentication). Never configure it on the frontend. |
 | `OLLAMA_MODEL` | `gemma4:31b` | Model name for the Ollama Cloud chat API. |
 | `GEMINI_API_KEY` | *(Optional)* | Backend-only key for Gemini, the preferred provider when configured. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model id used by the AI Mentor |
 | `ALLOWED_ORIGINS` | prod: `https://codecampus.edu.vn` | Comma-separated CORS allowlist (`*` is ignored) |
 | `HSTS_MAX_AGE` | `300` | HSTS `max-age` in seconds |
-| `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Judge0 endpoint for isolated grading. **Required in production** unless `ALLOW_UNSAFE_LOCAL_JUDGE=true` |
-| `ALLOW_UNSAFE_LOCAL_JUDGE` | `false` | Allow in-process JS/Python judging when `NODE_ENV=production`. These sandboxes are **not** a security boundary |
+| `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Judge0 endpoint for isolated grading. **Required in production.** A `*.rapidapi.com` URL (Judge0 CE on RapidAPI) gets `X-RapidAPI-*` headers; anything else gets `X-Auth-Token` |
+| `ALLOW_UNSAFE_LOCAL_JUDGE` | `false` | Allow in-process JS/Python judging when `NODE_ENV=production`. These sandboxes are **not** a security boundary. **Ignored on Vercel**, where local judging is always off |
 | `TRUST_PROXY` | `false` | Read the client IP from `X-Forwarded-For` (rightmost hop). Enable only behind your own reverse proxy |
 | `MIGRATIONS_DIR` | `./database/migrations` | Where SQL migrations are read from (the Docker image uses `/app/migrations`) |
 
@@ -242,6 +243,19 @@ npm run build
 ```
 
 ---
+
+## Deployment on Vercel
+
+The whole app (static frontend + `/api/*` Node server) runs on Vercel. A Vercel function has no persistent disk and holds the deployment's secrets, so two things live outside it:
+
+| Concern | Service | Vercel environment variables |
+| :--- | :--- | :--- |
+| Database | [Turso](https://turso.tech) — add it from the Vercel Marketplace (free tier, no card); it fills the variables in | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` |
+| Judging untrusted code | [Judge0 CE on RapidAPI](https://rapidapi.com/judge0-official/api/judge0-ce) (free tier) | `JUDGE0_API_URL=https://judge0-ce.p.rapidapi.com`, `JUDGE0_API_KEY` |
+
+Also set `NODE_ENV=production`, `TRUST_PROXY=true`, `ALLOWED_ORIGINS=https://<your-domain>` and the AI keys (`GEMINI_API_KEY` / `OLLAMA_API_KEY`), then redeploy. Remove `ALLOW_UNSAFE_LOCAL_JUDGE` and `DB_PATH` if they were set. Migrations run automatically on the first request. Check `GET /api/healthz`: it should report `"db": "ok"` and `"judgeMode": "judge0"`.
+
+To run the test suite through the same libSQL driver Turso uses: `DB_DRIVER=libsql pnpm test`.
 
 ## Deployment with Docker
 

@@ -24,7 +24,7 @@ describe('Per-user chat & submission access control', () => {
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codecampus-p0-iso-'))
     dbPath = path.join(tmpDir, 'iso.sqlite')
-    db = initDatabase(dbPath)
+    db = (await initDatabase(dbPath))
     const apiMiddleware = createApiMiddleware(db)
     const handler = createRequestHandler({
       apiMiddleware,
@@ -47,7 +47,7 @@ describe('Per-user chat & submission access control', () => {
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -141,7 +141,7 @@ describe('Per-user chat & submission access control', () => {
     expect(getGuest.json.messages).toEqual([])
 
     const guestCountBefore = (
-      db.prepare('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = 1').get() as { c: number }
+      (await db.get('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = 1')) as { c: number }
     ).c
     const postGuest = await reqJson('POST', '/api/chat', {
       problem_id: 2,
@@ -150,7 +150,7 @@ describe('Per-user chat & submission access control', () => {
     expect(postGuest.status).toBe(200)
     expect(typeof postGuest.json.reply).toBe('string')
     const guestCountAfter = (
-      db.prepare('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = 1').get() as { c: number }
+      (await db.get('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = 1')) as { c: number }
     ).c
     expect(guestCountAfter).toBe(guestCountBefore)
   })
@@ -181,10 +181,8 @@ describe('Per-user chat & submission access control', () => {
     const subAId = String(subA.json.id)
 
     const numericAId = Number(subAId.replace(/^SUB-/, ''))
-    db.prepare('UPDATE submissions SET info = ? WHERE id = ?').run(
-      JSON.stringify({ verdict: 'Accepted', expected: 'legacy judge output' }),
-      numericAId
-    )
+    await db.run('UPDATE submissions SET info = ? WHERE id = ?', JSON.stringify({ verdict: 'Accepted', expected: 'legacy judge output' }),
+      numericAId)
 
     // Owners can read verdicts without receiving private judge fields from legacy rows.
     const readOwn = await reqJson('GET', `/api/submissions/${subAId}`, undefined, {
@@ -223,7 +221,7 @@ describe('Per-user chat & submission access control', () => {
 
     // Guest submits -> MUST store user_id = NULL, NEVER user_id = 1
     const user1Before = (
-      db.prepare('SELECT COUNT(*) AS c FROM submissions WHERE user_id = 1').get() as { c: number }
+      (await db.get('SELECT COUNT(*) AS c FROM submissions WHERE user_id = 1')) as { c: number }
     ).c
     const subGuest = await reqJson('POST', '/api/submissions', {
       problem_id: 2,
@@ -234,7 +232,7 @@ describe('Per-user chat & submission access control', () => {
     const guestDetail = await reqJson('GET', `/api/submissions/${subGuest.json.id}`)
     expect(guestDetail.status).toBe(401)
     const user1After = (
-      db.prepare('SELECT COUNT(*) AS c FROM submissions WHERE user_id = 1').get() as { c: number }
+      (await db.get('SELECT COUNT(*) AS c FROM submissions WHERE user_id = 1')) as { c: number }
     ).c
     expect(user1After).toBe(user1Before)
   })

@@ -18,12 +18,10 @@ const ALLOWED_CATEGORIES = new Set([
 /**
  * Recomputes a post's denormalised `upvotes` column from the votes table and returns the count.
  */
-export function syncPostUpvotes(db, postId) {
-  db.prepare(
-    'UPDATE community_posts SET upvotes = (SELECT COUNT(*) FROM community_post_votes WHERE post_id = ?) WHERE id = ?'
-  ).run(postId, postId)
+export async function syncPostUpvotes(db, postId) {
+  await db.run('UPDATE community_posts SET upvotes = (SELECT COUNT(*) FROM community_post_votes WHERE post_id = ?) WHERE id = ?', postId, postId)
   return Number(
-    db.prepare('SELECT COUNT(*) AS c FROM community_post_votes WHERE post_id = ?').get(postId).c
+    (await db.get('SELECT COUNT(*) AS c FROM community_post_votes WHERE post_id = ?', postId)).c
   )
 }
 
@@ -60,31 +58,23 @@ export function createCommunityMiddleware(
     return sendJson(req, res, 429, { error: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít giây.' })
   }
 
-  function formatPosts(currentUserId) {
-    const postRows = db
-      .prepare(
-        `SELECT p.id, p.user_id, p.author_name, p.author_avatar, p.author_level, p.category, p.title, p.excerpt,
+  async function formatPosts(currentUserId) {
+    const postRows = (await db.all(`SELECT p.id, p.user_id, p.author_name, p.author_avatar, p.author_level, p.category, p.title, p.excerpt,
                 p.code_snippet, p.tags_json, p.create_time,
                 (SELECT COUNT(*) FROM community_post_votes v WHERE v.post_id = p.id) AS vote_count
          FROM community_posts p
          ORDER BY p.id DESC
-         LIMIT 100`
-      )
-      .all()
+         LIMIT 100`))
 
     // Only the comments of the posts being returned (the posts query is capped at 100)
     const postIds = postRows.map((p) => Number(p.id))
     const commentRows =
       postIds.length === 0
         ? []
-        : db
-            .prepare(
-              `SELECT id, post_id, author_name, content, create_time
+        : (await db.all(`SELECT id, post_id, author_name, content, create_time
                FROM community_comments
                WHERE post_id IN (${postIds.map(() => '?').join(',')})
-               ORDER BY id ASC`
-            )
-            .all(...postIds)
+               ORDER BY id ASC`, ...postIds))
 
     const commentsByPost = new Map()
     for (const c of commentRows) {
@@ -99,9 +89,7 @@ export function createCommunityMiddleware(
     }
 
     const upvotedIds = currentUserId
-      ? db
-          .prepare('SELECT post_id FROM community_post_votes WHERE user_id = ?')
-          .all(Number(currentUserId))
+      ? (await db.all('SELECT post_id FROM community_post_votes WHERE user_id = ?', Number(currentUserId)))
           .map((r) => Number(r.post_id))
       : []
 
@@ -134,15 +122,11 @@ export function createCommunityMiddleware(
     return { posts, upvotedIds }
   }
 
-  function getProgressForUser(userId) {
-    const contestRegistrations = db
-      .prepare('SELECT contest_id FROM contest_registrations WHERE user_id = ? ORDER BY create_time ASC')
-      .all(Number(userId))
+  async function getProgressForUser(userId) {
+    const contestRegistrations = (await db.all('SELECT contest_id FROM contest_registrations WHERE user_id = ? ORDER BY create_time ASC', Number(userId)))
       .map((r) => String(r.contest_id))
 
-    const completedLessons = db
-      .prepare('SELECT lesson_id FROM user_lesson_progress WHERE user_id = ? ORDER BY completed_at ASC')
-      .all(Number(userId))
+    const completedLessons = (await db.all('SELECT lesson_id FROM user_lesson_progress WHERE user_id = ? ORDER BY completed_at ASC', Number(userId)))
       .map((r) => String(r.lesson_id))
 
     return { contestRegistrations, completedLessons }
@@ -154,13 +138,11 @@ export function createCommunityMiddleware(
 
     // GET /api/leaderboard — real SQLite ranking from users + distinct Accepted submissions
     if (pathname === '/api/leaderboard' && req.method === 'GET') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       const currentUserId = session ? Number(session.userId) : null
 
       // Only players who solved at least one problem; XP = sum of distinct solved problems' XP
-      const rows = db
-        .prepare(
-          `WITH solved AS (
+      const rows = (await db.all(`WITH solved AS (
              SELECT DISTINCT user_id, problem_id
              FROM submissions
              WHERE result = 0 AND user_id IS NOT NULL
@@ -173,9 +155,7 @@ export function createCommunityMiddleware(
            JOIN problems p ON p.id = s.problem_id
            GROUP BY u.id
            ORDER BY computed_xp DESC, solved DESC, u.id ASC
-           LIMIT 200`
-        )
-        .all()
+           LIMIT 200`))
 
       const leaderboard = rows.map((r, idx) => {
         const displayName = r.display_name || r.username
@@ -207,14 +187,14 @@ export function createCommunityMiddleware(
 
     // GET /api/community/posts
     if (pathname === '/api/community/posts' && req.method === 'GET') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       const currentUserId = session ? Number(session.userId) : null
-      return sendJson(req, res, 200, formatPosts(currentUserId))
+      return sendJson(req, res, 200, (await formatPosts(currentUserId)))
     }
 
     // POST /api/community/posts
     if (pathname === '/api/community/posts' && req.method === 'POST') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để đăng bài thảo luận.' })
       }
@@ -242,14 +222,9 @@ export function createCommunityMiddleware(
           return sendJson(req, res, 400, { error: 'Nội dung bài viết cần từ 5 đến 4000 ký tự.' })
         }
 
-        const user = session.user
-        const insert = db
-          .prepare(
-            `INSERT INTO community_posts (user_id, author_name, author_avatar, author_level, category, title, excerpt, code_snippet, tags_json, upvotes)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
-          )
-          .run(
-            Number(user.id),
+        const user = await session.user
+        const insert = (await db.run(`INSERT INTO community_posts (user_id, author_name, author_avatar, author_level, category, title, excerpt, code_snippet, tags_json, upvotes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`, Number(user.id),
             user.displayName,
             user.avatarInitials || 'CC',
             Number(user.level || 1),
@@ -257,11 +232,10 @@ export function createCommunityMiddleware(
             title,
             excerpt,
             codeSnippet,
-            JSON.stringify(tags)
-          )
+            JSON.stringify(tags)))
 
         const postId = Number(insert.lastInsertRowid)
-        const { posts } = formatPosts(Number(user.id))
+        const { posts } = (await formatPosts(Number(user.id)))
         const created = posts.find((p) => p.id === postId)
         return sendJson(req, res, 201, { post: created })
       } catch (err) {
@@ -272,7 +246,7 @@ export function createCommunityMiddleware(
     // POST /api/community/posts/:id/vote
     const voteMatch = pathname.match(/^\/api\/community\/posts\/(\d+)\/vote$/)
     if (voteMatch && req.method === 'POST') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để bình chọn.' })
       }
@@ -280,44 +254,38 @@ export function createCommunityMiddleware(
       if (limited) return limited
       const postId = Number(voteMatch[1])
       const userId = Number(session.userId)
-      const post = db.prepare('SELECT id, upvotes FROM community_posts WHERE id = ?').get(postId)
+      const post = (await db.get('SELECT id, upvotes FROM community_posts WHERE id = ?', postId))
       if (!post) {
         return sendJson(req, res, 404, { error: 'Không tìm thấy bài viết.' })
       }
 
-      const existing = db
-        .prepare('SELECT 1 FROM community_post_votes WHERE post_id = ? AND user_id = ?')
-        .get(postId, userId)
+      const existing = (await db.get('SELECT 1 FROM community_post_votes WHERE post_id = ? AND user_id = ?', postId, userId))
 
       let upvoted = false
       if (existing) {
-        db.prepare('DELETE FROM community_post_votes WHERE post_id = ? AND user_id = ?').run(
-          postId,
-          userId
-        )
+        await db.run('DELETE FROM community_post_votes WHERE post_id = ? AND user_id = ?', postId,
+          userId)
       } else {
-        db.prepare('INSERT INTO community_post_votes (post_id, user_id) VALUES (?, ?)').run(
-          postId,
-          userId
-        )
+        await db.run('INSERT INTO community_post_votes (post_id, user_id) VALUES (?, ?)', postId,
+          userId)
         upvoted = true
       }
 
-      const upvotes = syncPostUpvotes(db, postId)
+      const upvotes = (await syncPostUpvotes(db, postId))
       return sendJson(req, res, 200, { postId, upvoted, upvotes })
     }
 
     // POST /api/community/posts/:id/comments
     const commentMatch = pathname.match(/^\/api\/community\/posts\/(\d+)\/comments$/)
     if (commentMatch && req.method === 'POST') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để bình luận.' })
       }
       const limited = rejectIfWriteLimited(req, res, 'comment', session.userId)
       if (limited) return limited
       const postId = Number(commentMatch[1])
-      const post = db.prepare('SELECT id FROM community_posts WHERE id = ?').get(postId)
+      const post = (await db.get('SELECT id FROM community_posts WHERE id = ?', postId))
       if (!post) {
         return sendJson(req, res, 404, { error: 'Không tìm thấy bài viết.' })
       }
@@ -329,12 +297,9 @@ export function createCommunityMiddleware(
           return sendJson(req, res, 400, { error: 'Nội dung bình luận từ 1 đến 2000 ký tự.' })
         }
 
-        const authorLabel = `${session.user.displayName} (Lv.${String(session.user.level || 1).padStart(2, '0')})`
-        const ins = db
-          .prepare(
-            'INSERT INTO community_comments (post_id, user_id, author_name, content) VALUES (?, ?, ?, ?)'
-          )
-          .run(postId, Number(session.userId), authorLabel, content)
+        const author = await session.user
+        const authorLabel = `${author.displayName} (Lv.${String(author.level || 1).padStart(2, '0')})`
+        const ins = (await db.run('INSERT INTO community_comments (post_id, user_id, author_name, content) VALUES (?, ?, ?, ?)', postId, Number(session.userId), authorLabel, content))
 
         return sendJson(req, res, 201, {
           comment: {
@@ -351,7 +316,7 @@ export function createCommunityMiddleware(
 
     // GET /api/progress — contest registrations & lesson completions for current user
     if (pathname === '/api/progress' && req.method === 'GET') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 200, {
           authenticated: false,
@@ -361,13 +326,13 @@ export function createCommunityMiddleware(
       }
       return sendJson(req, res, 200, {
         authenticated: true,
-        ...getProgressForUser(session.userId),
+        ...(await getProgressForUser(session.userId)),
       })
     }
 
     // POST /api/progress/contests — toggle contest registration
     if (pathname === '/api/progress/contests' && req.method === 'POST') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để đăng ký kỳ thi.' })
       }
@@ -380,22 +345,16 @@ export function createCommunityMiddleware(
           return sendJson(req, res, 400, { error: 'Mã kỳ thi không hợp lệ.' })
         }
         const userId = Number(session.userId)
-        const existing = db
-          .prepare('SELECT 1 FROM contest_registrations WHERE user_id = ? AND contest_id = ?')
-          .get(userId, contestId)
+        const existing = (await db.get('SELECT 1 FROM contest_registrations WHERE user_id = ? AND contest_id = ?', userId, contestId))
         if (existing) {
-          db.prepare('DELETE FROM contest_registrations WHERE user_id = ? AND contest_id = ?').run(
-            userId,
-            contestId
-          )
+          await db.run('DELETE FROM contest_registrations WHERE user_id = ? AND contest_id = ?', userId,
+            contestId)
         } else {
-          db.prepare(
-            'INSERT INTO contest_registrations (user_id, contest_id) VALUES (?, ?)'
-          ).run(userId, contestId)
+          await db.run('INSERT INTO contest_registrations (user_id, contest_id) VALUES (?, ?)', userId, contestId)
         }
         return sendJson(req, res, 200, {
           authenticated: true,
-          ...getProgressForUser(userId),
+          ...(await getProgressForUser(userId)),
         })
       } catch (err) {
         return sendError(req, res, err)
@@ -404,7 +363,7 @@ export function createCommunityMiddleware(
 
     // POST /api/progress/lessons — toggle lesson completion
     if (pathname === '/api/progress/lessons' && req.method === 'POST') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để lưu tiến độ bài học.' })
       }
@@ -417,23 +376,17 @@ export function createCommunityMiddleware(
           return sendJson(req, res, 400, { error: 'Mã bài học không hợp lệ.' })
         }
         const userId = Number(session.userId)
-        const existing = db
-          .prepare('SELECT 1 FROM user_lesson_progress WHERE user_id = ? AND lesson_id = ?')
-          .get(userId, lessonId)
+        const existing = (await db.get('SELECT 1 FROM user_lesson_progress WHERE user_id = ? AND lesson_id = ?', userId, lessonId))
         if (existing) {
-          db.prepare('DELETE FROM user_lesson_progress WHERE user_id = ? AND lesson_id = ?').run(
-            userId,
-            lessonId
-          )
+          await db.run('DELETE FROM user_lesson_progress WHERE user_id = ? AND lesson_id = ?', userId,
+            lessonId)
         } else {
-          db.prepare('INSERT INTO user_lesson_progress (user_id, lesson_id) VALUES (?, ?)').run(
-            userId,
-            lessonId
-          )
+          await db.run('INSERT INTO user_lesson_progress (user_id, lesson_id) VALUES (?, ?)', userId,
+            lessonId)
         }
         return sendJson(req, res, 200, {
           authenticated: true,
-          ...getProgressForUser(userId),
+          ...(await getProgressForUser(userId)),
         })
       } catch (err) {
         return sendError(req, res, err)

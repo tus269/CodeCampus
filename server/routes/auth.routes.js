@@ -102,21 +102,15 @@ function computeAvatarInitials(displayName, username) {
   return source.slice(0, 2).toUpperCase()
 }
 
-function formatPublicUser(db, row) {
+async function formatPublicUser(db, row) {
   const displayName = row.display_name || row.username
-  const solvedRows = db
-    .prepare(
-      `SELECT DISTINCT p.slug, p.xp
+  const solvedRows = (await db.all(`SELECT DISTINCT p.slug, p.xp
        FROM submissions s
        JOIN problems p ON p.id = s.problem_id
-       WHERE s.user_id = ? AND s.result = 0`
-    )
-    .all(row.id)
+       WHERE s.user_id = ? AND s.result = 0`, row.id))
   const solvedSlugs = solvedRows.map((r) => r.slug)
   const solvedXp = solvedRows.reduce((sum, r) => sum + (Number(r.xp) || 40), 0)
-  const subCountRow = db
-    .prepare('SELECT COUNT(*) AS count FROM submissions WHERE user_id = ?')
-    .get(row.id)
+  const subCountRow = (await db.get('SELECT COUNT(*) AS count FROM submissions WHERE user_id = ?', row.id))
   const submissionsCount = Number(subCountRow?.count || 0)
   const xp = solvedXp
   const level = Math.max(1, 1 + Math.floor(xp / 150))
@@ -135,41 +129,35 @@ function formatPublicUser(db, row) {
   }
 }
 
-function createSession(db, userId) {
+async function createSession(db, userId) {
   const rawToken = crypto.randomBytes(32).toString('base64url')
   const tokenHash = hashToken(rawToken)
   const expiresAt = Date.now() + SESSION_TTL_MS
-  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now())
-  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(
-    tokenHash,
+  await db.run('DELETE FROM sessions WHERE expires_at < ?', Date.now())
+  await db.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', tokenHash,
     userId,
-    expiresAt
-  )
+    expiresAt)
   return rawToken
 }
 
-export function getSessionUser(db, req) {
+export async function getSessionUser(db, req) {
   const cookies = parseCookies(req.headers?.cookie)
   const rawToken = cookies['__Host-session'] || cookies.cc_session
   if (!rawToken) return null
 
   const tokenHash = hashToken(rawToken)
-  const row = db
-    .prepare(
-      `SELECT u.id, u.username, u.email, u.display_name, u.password_hash, s.expires_at
+  const row = (await db.get(`SELECT u.id, u.username, u.email, u.display_name, u.password_hash, s.expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ?`
-    )
-    .get(tokenHash)
+       WHERE s.token_hash = ?`, tokenHash))
 
   if (!row) return null
   if (Number(row.expires_at) < Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash)
+    await db.run('DELETE FROM sessions WHERE token_hash = ?', tokenHash)
     return null
   }
-  // Stats for the public profile cost two extra queries; compute them only when a caller reads
-  // `session.user`. Most routes just need the id (`session.userId`).
+  // Stats for the public profile cost two extra queries; compute them only when a caller awaits
+  // `session.user` (a promise, cached). Most routes just need the id (`session.userId`).
   let cachedUser
   return {
     userId: String(row.id),
@@ -199,15 +187,15 @@ export function createAuthMiddleware(
 
     // GET /api/auth/me
     if (urlObj.pathname === '/api/auth/me' && req.method === 'GET') {
-      const session = getSessionUser(db, req)
-      return sendJson(req, res, 200, { user: session ? session.user : null })
+      const session = (await getSessionUser(db, req))
+      return sendJson(req, res, 200, { user: session ? await session.user : null })
     }
 
     // POST /api/auth/logout
     if (urlObj.pathname === '/api/auth/logout' && req.method === 'POST') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (session) {
-        db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(session.tokenHash)
+        await db.run('DELETE FROM sessions WHERE token_hash = ?', session.tokenHash)
       }
       clearSessionCookies(res)
       return sendJson(req, res, 200, { ok: true })
@@ -215,9 +203,9 @@ export function createAuthMiddleware(
 
     // POST /api/auth/logout-all — revoke every active session for this user
     if (urlObj.pathname === '/api/auth/logout-all' && req.method === 'POST') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (session) {
-        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(session.userRow.id)
+        await db.run('DELETE FROM sessions WHERE user_id = ?', session.userRow.id)
       }
       clearSessionCookies(res)
       return sendJson(req, res, 200, { ok: true })
@@ -225,7 +213,7 @@ export function createAuthMiddleware(
 
     // PATCH /api/auth/profile — update display name
     if (urlObj.pathname === '/api/auth/profile' && req.method === 'PATCH') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để cập nhật hồ sơ.' })
       }
@@ -235,14 +223,10 @@ export function createAuthMiddleware(
         if (displayName.length < 2 || displayName.length > 40) {
           return sendJson(req, res, 400, { error: 'Tên hiển thị phải từ 2 đến 40 ký tự.' })
         }
-        db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(
-          displayName,
-          session.userRow.id
-        )
-        const updatedRow = db
-          .prepare('SELECT id, username, email, display_name FROM users WHERE id = ?')
-          .get(session.userRow.id)
-        return sendJson(req, res, 200, { user: formatPublicUser(db, updatedRow) })
+        await db.run('UPDATE users SET display_name = ? WHERE id = ?', displayName,
+          session.userRow.id)
+        const updatedRow = (await db.get('SELECT id, username, email, display_name FROM users WHERE id = ?', session.userRow.id))
+        return sendJson(req, res, 200, { user: (await formatPublicUser(db, updatedRow)) })
       } catch (err) {
         return sendError(req, res, err, 'Lỗi cập nhật hồ sơ.')
       }
@@ -250,7 +234,7 @@ export function createAuthMiddleware(
 
     // POST /api/auth/change-password — verify old password, hash new, revoke all other sessions & rotate current
     if (urlObj.pathname === '/api/auth/change-password' && req.method === 'POST') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để đổi mật khẩu.' })
       }
@@ -275,16 +259,14 @@ export function createAuthMiddleware(
         }
 
         const nextHash = hashPassword(newPassword)
-        db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
-          nextHash,
-          session.userRow.id
-        )
+        await db.run('UPDATE users SET password_hash = ? WHERE id = ?', nextHash,
+          session.userRow.id)
         // Revoke all old sessions (including other devices) and rotate a fresh session for current client
-        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(session.userRow.id)
-        const freshToken = createSession(db, session.userRow.id)
+        await db.run('DELETE FROM sessions WHERE user_id = ?', session.userRow.id)
+        const freshToken = (await createSession(db, session.userRow.id))
         setSessionCookie(req, res, freshToken)
 
-        return sendJson(req, res, 200, { ok: true, user: session.user })
+        return sendJson(req, res, 200, { ok: true, user: await session.user })
       } catch (err) {
         return sendError(req, res, err, 'Lỗi đổi mật khẩu.')
       }
@@ -292,48 +274,44 @@ export function createAuthMiddleware(
 
     // GET /api/auth/export — GDPR/privacy data portability export for authenticated user
     if (urlObj.pathname === '/api/auth/export' && req.method === 'GET') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để xuất dữ liệu cá nhân.' })
       }
       const userId = Number(session.userRow.id)
-      const safeAll = (sql, ...params) => {
+      const safeAll = async (sql, ...params) => {
         try {
-          return db.prepare(sql).all(...params)
+          return (await db.all(sql, ...params))
         } catch {
           return []
         }
       }
-      const profileRow = db
-        .prepare(
-          'SELECT id, username, email, display_name, xp, level, streak_days, create_time FROM users WHERE id = ?'
-        )
-        .get(userId)
+      const profileRow = (await db.get('SELECT id, username, email, display_name, xp, level, streak_days, create_time FROM users WHERE id = ?', userId))
 
-      const submissions = safeAll(
+      const submissions = (await safeAll(
         'SELECT id, problem_id, language, code, result, runtime_ms, memory_mb, create_time FROM submissions WHERE user_id = ? ORDER BY id DESC',
         userId
-      )
-      const chatMessages = safeAll(
+      ))
+      const chatMessages = (await safeAll(
         'SELECT id, problem_id, role, content, create_time FROM chat_messages WHERE user_id = ? ORDER BY id ASC',
         userId
-      )
-      const communityPosts = safeAll(
+      ))
+      const communityPosts = (await safeAll(
         'SELECT id, category, title, excerpt, code_snippet, tags_json, upvotes, create_time FROM community_posts WHERE user_id = ? ORDER BY id DESC',
         userId
-      )
-      const communityComments = safeAll(
+      ))
+      const communityComments = (await safeAll(
         'SELECT id, post_id, content, create_time FROM community_comments WHERE user_id = ? ORDER BY id ASC',
         userId
-      )
-      const contestRegistrations = safeAll(
+      ))
+      const contestRegistrations = (await safeAll(
         'SELECT contest_id FROM contest_registrations WHERE user_id = ? ORDER BY create_time ASC',
         userId
-      ).map((r) => String(r.contest_id))
-      const completedLessons = safeAll(
+      )).map((r) => String(r.contest_id))
+      const completedLessons = (await safeAll(
         'SELECT lesson_id FROM user_lesson_progress WHERE user_id = ? ORDER BY completed_at ASC',
         userId
-      ).map((r) => String(r.lesson_id))
+      )).map((r) => String(r.lesson_id))
 
       res.setHeader('Cache-Control', 'no-store')
       res.setHeader('Content-Disposition', 'attachment; filename="codecampus-data-export.json"')
@@ -354,7 +332,7 @@ export function createAuthMiddleware(
 
     // DELETE /api/auth/account — verified self-service erasure of account & all personal records
     if (urlObj.pathname === '/api/auth/account' && req.method === 'DELETE') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để xóa tài khoản.' })
       }
@@ -372,35 +350,32 @@ export function createAuthMiddleware(
         }
 
         const userId = Number(session.userRow.id)
-        const safeRun = (sql, ...params) => {
-          try {
-            db.prepare(sql).run(...params)
-          } catch {
-            // Bỏ qua nếu bảng tùy chọn chưa tồn tại
-          }
-        }
-        db.exec('BEGIN;')
-        try {
-          safeRun('DELETE FROM chat_messages WHERE user_id = ?', userId)
-          safeRun('DELETE FROM submissions WHERE user_id = ?', userId)
+        // Everything in one transaction. Rows are deleted explicitly rather than through ON DELETE
+        // CASCADE: Turso serves each HTTP request on a fresh connection, where foreign keys are off.
+        await db.transaction(async (tx) => {
+          await tx.run('DELETE FROM chat_messages WHERE user_id = ?', userId)
+          await tx.run('DELETE FROM submissions WHERE user_id = ?', userId)
+          // Other people's comments and votes on this user's posts go with the posts
+          await tx.run(
+            'DELETE FROM community_comments WHERE post_id IN (SELECT id FROM community_posts WHERE user_id = ?)',
+            userId
+          )
+          await tx.run(
+            'DELETE FROM community_post_votes WHERE post_id IN (SELECT id FROM community_posts WHERE user_id = ?)',
+            userId
+          )
           // Keep other people's posts' vote counts right once this user's votes disappear
-          const votedPostIds = db
-            .prepare('SELECT post_id FROM community_post_votes WHERE user_id = ?')
-            .all(userId)
+          const votedPostIds = (await tx.all('SELECT post_id FROM community_post_votes WHERE user_id = ?', userId))
             .map((r) => Number(r.post_id))
-          safeRun('DELETE FROM community_post_votes WHERE user_id = ?', userId)
-          for (const postId of votedPostIds) syncPostUpvotes(db, postId)
-          safeRun('DELETE FROM community_comments WHERE user_id = ?', userId)
-          safeRun('DELETE FROM community_posts WHERE user_id = ?', userId)
-          safeRun('DELETE FROM contest_registrations WHERE user_id = ?', userId)
-          safeRun('DELETE FROM user_lesson_progress WHERE user_id = ?', userId)
-          safeRun('DELETE FROM sessions WHERE user_id = ?', userId)
-          db.prepare('DELETE FROM users WHERE id = ?').run(userId)
-          db.exec('COMMIT;')
-        } catch (txErr) {
-          db.exec('ROLLBACK;')
-          throw txErr
-        }
+          await tx.run('DELETE FROM community_post_votes WHERE user_id = ?', userId)
+          for (const postId of votedPostIds) await syncPostUpvotes(tx, postId)
+          await tx.run('DELETE FROM community_comments WHERE user_id = ?', userId)
+          await tx.run('DELETE FROM community_posts WHERE user_id = ?', userId)
+          await tx.run('DELETE FROM contest_registrations WHERE user_id = ?', userId)
+          await tx.run('DELETE FROM user_lesson_progress WHERE user_id = ?', userId)
+          await tx.run('DELETE FROM sessions WHERE user_id = ?', userId)
+          await tx.run('DELETE FROM users WHERE id = ?', userId)
+        })
 
         clearSessionCookies(res)
         return sendJson(req, res, 200, { ok: true, deleted: true })
@@ -439,36 +414,24 @@ export function createAuthMiddleware(
             return sendJson(req, res, 400, { error: 'Mật khẩu cần tối thiểu 8 ký tự gồm chữ và số.' })
           }
 
-          const existing = db
-            .prepare('SELECT id FROM users WHERE email = ? OR username = ?')
-            .get(email, username)
+          const existing = (await db.get('SELECT id FROM users WHERE email = ? OR username = ?', email, username))
           if (existing) {
             return sendJson(req, res, 409, { error: 'Email hoặc username đã tồn tại.' })
           }
 
           const passwordHash = hashPassword(password)
-          const insert = db
-            .prepare(
-              'INSERT INTO users (username, email, password_hash, display_name, xp, level, streak_days) VALUES (?, ?, ?, ?, 0, 1, 1)'
-            )
-            .run(username, email, passwordHash, username)
+          const insert = (await db.run('INSERT INTO users (username, email, password_hash, display_name, xp, level, streak_days) VALUES (?, ?, ?, ?, 0, 1, 1)', username, email, passwordHash, username))
 
-          const userRow = db
-            .prepare('SELECT id, username, email, display_name FROM users WHERE id = ?')
-            .get(insert.lastInsertRowid)
-          const rawToken = createSession(db, userRow.id)
+          const userRow = (await db.get('SELECT id, username, email, display_name FROM users WHERE id = ?', insert.lastInsertRowid))
+          const rawToken = (await createSession(db, userRow.id))
           setSessionCookie(req, res, rawToken)
-          return sendJson(req, res, 201, { user: formatPublicUser(db, userRow) })
+          return sendJson(req, res, 201, { user: (await formatPublicUser(db, userRow)) })
         }
 
         // POST /api/auth/login — supports login by email OR username
         const identifier = String(body.identifier || body.email || '').trim().toLowerCase()
         const password = String(body.password || '')
-        const userRow = db
-          .prepare(
-            'SELECT id, username, email, display_name, password_hash FROM users WHERE email = ? OR username = ?'
-          )
-          .get(identifier, identifier)
+        const userRow = (await db.get('SELECT id, username, email, display_name, password_hash FROM users WHERE email = ? OR username = ?', identifier, identifier))
 
         const passwordOk = userRow
           ? verifyPassword(password, userRow.password_hash)
@@ -477,9 +440,9 @@ export function createAuthMiddleware(
           return sendJson(req, res, 401, { error: 'Tài khoản hoặc mật khẩu không chính xác.' })
         }
 
-        const rawToken = createSession(db, userRow.id)
+        const rawToken = (await createSession(db, userRow.id))
         setSessionCookie(req, res, rawToken)
-        return sendJson(req, res, 200, { user: formatPublicUser(db, userRow) })
+        return sendJson(req, res, 200, { user: (await formatPublicUser(db, userRow)) })
       } catch (err) {
         return sendError(req, res, err, 'Lỗi xác thực.')
       }

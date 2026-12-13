@@ -25,7 +25,7 @@ export function createProblemsMiddleware(
   async function runJudgeForProblem({ problemId, language, code, sampleOnly }) {
     const pid = Number(problemId)
     const problemRow = Number.isInteger(pid)
-      ? db.prepare('SELECT id, time_limit FROM problems WHERE id = ?').get(pid)
+      ? (await db.get('SELECT id, time_limit FROM problems WHERE id = ?', pid))
       : undefined
     if (!problemRow) {
       // Never fall back to another problem or auto-create one from client input.
@@ -34,7 +34,7 @@ export function createProblemsMiddleware(
       throw err
     }
 
-    const testCases = getProblemTestCases(db, pid, { sampleOnly })
+    const testCases = (await getProblemTestCases(db, pid, { sampleOnly }))
     const { judge0ApiUrl, judge0ApiKey } = getEnvConfig()
 
     return judgeQueue.enqueue(() =>
@@ -49,19 +49,15 @@ export function createProblemsMiddleware(
     )
   }
 
-  function syncUserXpAndLevel(userId) {
+  async function syncUserXpAndLevel(userId) {
     if (userId === null || userId === undefined) return
-    const solvedRows = db
-      .prepare(
-        `SELECT DISTINCT p.id, p.xp
+    const solvedRows = (await db.all(`SELECT DISTINCT p.id, p.xp
          FROM submissions s
          JOIN problems p ON p.id = s.problem_id
-         WHERE s.user_id = ? AND s.result = 0`
-      )
-      .all(Number(userId))
+         WHERE s.user_id = ? AND s.result = 0`, Number(userId)))
     const xp = solvedRows.reduce((sum, r) => sum + (Number(r.xp) || 40), 0)
     const level = Math.max(1, 1 + Math.floor(xp / 150))
-    db.prepare('UPDATE users SET xp = ?, level = ? WHERE id = ?').run(xp, level, Number(userId))
+    await db.run('UPDATE users SET xp = ?, level = ? WHERE id = ?', xp, level, Number(userId))
   }
 
   function formatSubmissionRow(row) {
@@ -102,16 +98,12 @@ export function createProblemsMiddleware(
     const urlObj = new URL(req.url || '/', 'http://localhost')
 
     if (urlObj.pathname === '/api/problems' && req.method === 'GET') {
-      const rows = db
-        .prepare(
-          `SELECT p.*,
+      const rows = (await db.all(`SELECT p.*,
                   (SELECT COUNT(*) FROM problem_test_cases tc WHERE tc.problem_id = p.id) AS testCaseCount,
                   (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id) AS submissionCount,
                   (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id AND s.result = 0) AS acceptedCount
            FROM problems p
-           ORDER BY p.id ASC`
-        )
-        .all()
+           ORDER BY p.id ASC`))
       const problems = rows.map((row) => {
         const submissionCount = Number(row.submissionCount || 0)
         const acceptedCount = Number(row.acceptedCount || 0)
@@ -129,19 +121,15 @@ export function createProblemsMiddleware(
 
     const problemMatch = urlObj.pathname.match(/^\/api\/problems\/([a-z0-9-]+)$/)
     if (problemMatch && req.method === 'GET') {
-      const problem = db
-        .prepare(
-          `SELECT p.id, p.slug, p.description, p.input_description, p.output_description,
+      const problem = (await db.get(`SELECT p.id, p.slug, p.description, p.input_description, p.output_description,
                   p.constraints_text, p.time_limit, p.memory_limit,
                   (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id) AS submissionCount,
                   (SELECT COUNT(*) FROM submissions s WHERE s.problem_id = p.id AND s.result = 0) AS acceptedCount
-           FROM problems p WHERE p.slug = ?`
-        )
-        .get(problemMatch[1])
+           FROM problems p WHERE p.slug = ?`, problemMatch[1]))
       if (!problem) return sendJson(req, res, 404, { error: 'Problem not found' })
 
       const { submissionCount, acceptedCount, ...statement } = problem
-      const samples = getProblemTestCases(db, problem.id, { sampleOnly: true })
+      const samples = (await getProblemTestCases(db, problem.id, { sampleOnly: true }))
         .map(({ args, expected }) => ({ args, expected }))
       return sendJson(req, res, 200, {
         problem: {
@@ -154,7 +142,7 @@ export function createProblemsMiddleware(
 
     // GET /api/submissions — list authenticated user's persisted submissions from SQLite
     if (urlObj.pathname === '/api/submissions' && req.method === 'GET') {
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 200, { authenticated: false, submissions: [] })
       }
@@ -163,28 +151,20 @@ export function createProblemsMiddleware(
       const pid = problemIdParam ? Number(problemIdParam) : null
       const rows =
         pid && Number.isFinite(pid)
-          ? db
-              .prepare(
-                `SELECT s.id, s.problem_id, s.language, s.code, s.result, s.runtime_ms, s.memory_mb, s.info, s.create_time,
+          ? (await db.all(`SELECT s.id, s.problem_id, s.language, s.code, s.result, s.runtime_ms, s.memory_mb, s.info, s.create_time,
                         p.slug, p.title, p.difficulty
                  FROM submissions s
                  LEFT JOIN problems p ON p.id = s.problem_id
                  WHERE s.user_id = ? AND s.problem_id = ?
                  ORDER BY s.id DESC
-                 LIMIT 100`
-              )
-              .all(userId, pid)
-          : db
-              .prepare(
-                `SELECT s.id, s.problem_id, s.language, s.code, s.result, s.runtime_ms, s.memory_mb, s.info, s.create_time,
+                 LIMIT 100`, userId, pid))
+          : (await db.all(`SELECT s.id, s.problem_id, s.language, s.code, s.result, s.runtime_ms, s.memory_mb, s.info, s.create_time,
                         p.slug, p.title, p.difficulty
                  FROM submissions s
                  LEFT JOIN problems p ON p.id = s.problem_id
                  WHERE s.user_id = ?
                  ORDER BY s.id DESC
-                 LIMIT 100`
-              )
-              .all(userId)
+                 LIMIT 100`, userId))
 
       return sendJson(req, res, 200, {
         authenticated: true,
@@ -199,15 +179,11 @@ export function createProblemsMiddleware(
       if (!Number.isFinite(numericId)) {
         return sendJson(req, res, 404, { error: 'Submission not found' })
       }
-      const row = db
-        .prepare(
-          'SELECT id, problem_id, user_id, language, result, runtime_ms, memory_mb, info, create_time FROM submissions WHERE id = ?'
-        )
-        .get(numericId)
+      const row = (await db.get('SELECT id, problem_id, user_id, language, result, runtime_ms, memory_mb, info, create_time FROM submissions WHERE id = ?', numericId))
       if (!row) {
         return sendJson(req, res, 404, { error: 'Submission not found' })
       }
-      const session = getSessionUser(db, req)
+      const session = (await getSessionUser(db, req))
       if (!session) {
         return sendJson(req, res, 401, { error: 'Vui lòng đăng nhập để xem bài nộp này.' })
       }
@@ -295,15 +271,10 @@ export function createProblemsMiddleware(
           sampleOnly: false,
         })
 
-        const session = getSessionUser(db, req)
+        const session = (await getSessionUser(db, req))
         const userId = session ? Number(session.userId) : null
 
-        const insertRes = db
-          .prepare(
-            'INSERT INTO submissions (problem_id, user_id, language, code, result, runtime_ms, memory_mb, info) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-          )
-          .run(
-            pid,
+        const insertRes = (await db.run('INSERT INTO submissions (problem_id, user_id, language, code, result, runtime_ms, memory_mb, info) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', pid,
             userId,
             String(language),
             String(code),
@@ -316,25 +287,16 @@ export function createProblemsMiddleware(
               passedCount: verdict.passedCount,
               totalCount: verdict.totalCount,
               judgeMode: verdict.judgeMode,
-            })
-          )
+            })))
 
         if (userId !== null && verdict.resultCode === 0) {
-          syncUserXpAndLevel(userId)
+          await syncUserXpAndLevel(userId)
         }
 
         const history =
           userId !== null
-            ? db
-                .prepare(
-                  'SELECT id, problem_id, language, result, runtime_ms, memory_mb, create_time FROM submissions WHERE problem_id = ? AND user_id = ? ORDER BY id DESC LIMIT 10'
-                )
-                .all(pid, userId)
-            : db
-                .prepare(
-                  'SELECT id, problem_id, language, result, runtime_ms, memory_mb, create_time FROM submissions WHERE id = ?'
-                )
-                .all(insertRes.lastInsertRowid)
+            ? (await db.all('SELECT id, problem_id, language, result, runtime_ms, memory_mb, create_time FROM submissions WHERE problem_id = ? AND user_id = ? ORDER BY id DESC LIMIT 10', pid, userId))
+            : (await db.all('SELECT id, problem_id, language, result, runtime_ms, memory_mb, create_time FROM submissions WHERE id = ?', insertRes.lastInsertRowid))
 
         return sendJson(req, res, 200, {
           id: `SUB-${insertRes.lastInsertRowid}`,

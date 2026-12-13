@@ -9,7 +9,7 @@
     "build": "vite build && node scripts/prerender.mjs",
     "preview": "vite preview",
     "start": "node --no-warnings server/index.js",
-    "db:migrate": "node --no-warnings -e \"import('./server/db/sqlite.js').then(m => { m.initDatabase(); console.log('SQLite schema & seed migrated successfully.'); })\"",
+    "db:migrate": "node --no-warnings -e \"import('./server/db/sqlite.js').then(async m => { await m.initDatabase(); await m.closeDatabase(); console.log('Database schema & seed migrated successfully.'); })\"",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "lint": "oxlint -c .oxlintrc.json src",
@@ -17,6 +17,7 @@
     "format": "oxfmt"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

@@ -15,10 +15,10 @@ describe('NIBI mentor', () => {
   let dbPath: string
   let db: ReturnType<typeof initDatabase>
 
-  beforeAll(() => {
+  beforeAll(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'codecampus-mentor-'))
     dbPath = path.join(directory, 'mentor.sqlite')
-    db = initDatabase(dbPath)
+    db = (await initDatabase(dbPath))
   })
 
   beforeEach(() => {
@@ -33,8 +33,8 @@ describe('NIBI mentor', () => {
     vi.restoreAllMocks()
   })
 
-  afterAll(() => {
-    closeDatabase(dbPath)
+  afterAll(async () => {
+    await closeDatabase(dbPath)
     fs.rmSync(directory, { recursive: true, force: true })
   })
 

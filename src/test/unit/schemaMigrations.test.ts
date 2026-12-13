@@ -11,21 +11,19 @@ describe('Schema migrations, user indexes & integrity', () => {
   let dbPath: string
   let db: ReturnType<typeof initDatabase>
 
-  beforeAll(() => {
+  beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codecampus-p2-mig-'))
     dbPath = path.join(tmpDir, 'mig.sqlite')
-    db = initDatabase(dbPath)
+    db = (await initDatabase(dbPath))
   })
 
-  afterAll(() => {
-    closeDatabase(dbPath)
+  afterAll(async () => {
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('tracks applied SQL migrations in schema_migrations and skips re-running them on restart', () => {
-    const applied = db
-      .prepare('SELECT filename FROM schema_migrations ORDER BY filename ASC')
-      .all() as Array<{ filename: string }>
+  it('tracks applied SQL migrations in schema_migrations and skips re-running them on restart', async () => {
+    const applied = (await db.all('SELECT filename FROM schema_migrations ORDER BY filename ASC')) as Array<{ filename: string }>
     const names = applied.map((r) => r.filename)
 
     expect(names).toContain('001_add_oj_schema.sql')
@@ -35,18 +33,14 @@ describe('Schema migrations, user indexes & integrity', () => {
     expect(names).toContain('005_community_progress_and_indexes.sql')
 
     // Re-open DB cleanly: count remains identical and no error thrown
-    closeDatabase(dbPath)
-    db = initDatabase(dbPath)
-    const afterReopen = db
-      .prepare('SELECT filename FROM schema_migrations ORDER BY filename ASC')
-      .all() as Array<{ filename: string }>
+    await closeDatabase(dbPath)
+    db = (await initDatabase(dbPath))
+    const afterReopen = (await db.all('SELECT filename FROM schema_migrations ORDER BY filename ASC')) as Array<{ filename: string }>
     expect(afterReopen.map((r) => r.filename)).toEqual(names)
   })
 
-  it('creates all required per-user indexes and passes SQLite integrity & foreign key checks', () => {
-    const indexes = db
-      .prepare("SELECT name FROM sqlite_master WHERE type='index'")
-      .all() as Array<{ name: string }>
+  it('creates all required per-user indexes and passes SQLite integrity & foreign key checks', async () => {
+    const indexes = (await db.all("SELECT name FROM sqlite_master WHERE type='index'")) as Array<{ name: string }>
     const indexNames = new Set(indexes.map((i) => i.name))
 
     expect(indexNames.has('idx_submissions_user_time')).toBe(true)
@@ -55,8 +49,8 @@ describe('Schema migrations, user indexes & integrity', () => {
     expect(indexNames.has('idx_community_posts_time')).toBe(true)
     expect(indexNames.has('idx_community_comments_post')).toBe(true)
 
-    const fkErrors = db.prepare('PRAGMA foreign_key_check').all()
-    const integrity = db.prepare('PRAGMA integrity_check').all() as Array<{
+    const fkErrors = (await db.all('PRAGMA foreign_key_check'))
+    const integrity = (await db.all('PRAGMA integrity_check')) as Array<{
       integrity_check: string
     }>
     expect(fkErrors).toEqual([])

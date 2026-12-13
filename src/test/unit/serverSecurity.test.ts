@@ -27,7 +27,7 @@ describe('malformed cookie must not crash the server', () => {
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-sec-p0-'))
     dbPath = path.join(tmpDir, 'test.sqlite')
-    const db = initDatabase(dbPath)
+    const db = (await initDatabase(dbPath))
     server = http.createServer(
       createRequestHandler({
         apiMiddleware: createApiMiddleware(db),
@@ -43,7 +43,7 @@ describe('malformed cookie must not crash the server', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -58,11 +58,10 @@ describe('malformed cookie must not crash the server', () => {
   })
 
   it('contains errors thrown by async route handlers as a 500 response', async () => {
-    const throwingDb = {
-      prepare() {
-        throw new Error('boom')
-      },
+    const boom = async () => {
+      throw new Error('boom')
     }
+    const throwingDb = { get: boom, all: boom, run: boom, exec: boom, transaction: boom }
     const middleware = createApiMiddleware(throwingDb)
     const res = {
       statusCode: 0,

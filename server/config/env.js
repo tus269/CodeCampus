@@ -23,6 +23,10 @@ export function getEnvConfig() {
   return {
     port: Number(process.env.PORT || 3001),
     dbPath: path.resolve(process.cwd(), process.env.DB_PATH || './database/oj.sqlite'),
+    // Turso / libSQL (persistent database for serverless hosts). The Vercel Turso integration sets
+    // TURSO_DATABASE_URL and TURSO_AUTH_TOKEN; LIBSQL_* names are accepted too.
+    tursoUrl: process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL || '',
+    tursoAuthToken: process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN || '',
     ollamaApiKey: process.env.OLLAMA_API_KEY || '',
     ollamaModel: process.env.OLLAMA_MODEL || 'gemma4:31b',
     geminiApiKey: process.env.GEMINI_API_KEY || '',

@@ -10,7 +10,7 @@ import { createApiMiddleware, createRequestHandler } from '../../../server/index
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
-import { evaluateSubmission, gradeEnvelope } from '../../../server/judge/evaluator.js'
+import { evaluateSubmission, gradeEnvelope, isLocalJudgeAllowed, judge0AuthHeaders } from '../../../server/judge/evaluator.js'
 
 const TWO_SUM_CASES = [
   { caseIndex: 1, args: [[2, 7, 11, 15], 9], expected: [0, 1], isSample: true, compareMode: 'exact' },
@@ -40,8 +40,13 @@ const pythonBin = ['python3', 'python'].find(
  */
 function installFakeJudge0() {
   const requests: Array<Record<string, unknown>> = []
-  const fetchMock = vi.fn(async (_url: string, init: { body: string }) => {
-    const body = JSON.parse(init.body)
+  const b64 = (v: unknown) => Buffer.from(String(v ?? ''), 'base64').toString('utf8')
+  const enc = (v: string) => Buffer.from(v, 'utf8').toString('base64')
+  const fetchMock = vi.fn(async (url: string, init: { body: string; headers: Record<string, string> }) => {
+    const sent = JSON.parse(init.body)
+    expect(String(url)).toContain('base64_encoded=true')
+    // Decode like Judge0 does, and keep the decoded request for assertions
+    const body = { ...sent, source_code: b64(sent.source_code), stdin: b64(sent.stdin), headers: init.headers, url }
     requests.push(body)
     const isNode = body.language_id === 63
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-fake-j0-'))
@@ -54,8 +59,8 @@ function installFakeJudge0() {
     fs.rmSync(tmp, { recursive: true, force: true })
     const payload = {
       status: { id: run.status === 0 ? 3 : 11, description: run.status === 0 ? 'Accepted' : 'Runtime Error (NZEC)' },
-      stdout: run.stdout.toString(),
-      stderr: run.stderr.toString(),
+      stdout: enc(run.stdout.toString()),
+      stderr: enc(run.stderr.toString()),
       time: '0.01',
       memory: 9000,
     }
@@ -213,12 +218,12 @@ describe('judge routes do not create problems from client input', () => {
   let dbPath = ''
   let server: http.Server
   let baseUrl = ''
-  let db: { prepare: (sql: string) => { get: (...a: unknown[]) => { c: number } } }
+  let db: { get: (sql: string, ...a: unknown[]) => Promise<any>; all: (sql: string, ...a: unknown[]) => Promise<any[]>; run: (sql: string, ...a: unknown[]) => Promise<any> }
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-judge-p1-'))
     dbPath = path.join(tmpDir, 'test.sqlite')
-    db = initDatabase(dbPath)
+    db = (await initDatabase(dbPath))
     server = http.createServer(
       createRequestHandler({
         apiMiddleware: createApiMiddleware(db),
@@ -233,7 +238,7 @@ describe('judge routes do not create problems from client input', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -245,8 +250,8 @@ describe('judge routes do not create problems from client input', () => {
     })
 
   it('answers 404 for unknown problem ids and inserts nothing', async () => {
-    const before = db.prepare('SELECT COUNT(*) AS c FROM problems').get().c
-    const subsBefore = db.prepare('SELECT COUNT(*) AS c FROM submissions').get().c
+    const before = (await db.get('SELECT COUNT(*) AS c FROM problems')).c
+    const subsBefore = (await db.get('SELECT COUNT(*) AS c FROM submissions')).c
 
     for (const problem_id of [99999, 'abc', -1]) {
       const sub = await post('/api/submissions', { problem_id, language: 'JavaScript', code: CORRECT_JS })
@@ -255,8 +260,8 @@ describe('judge routes do not create problems from client input', () => {
       expect(run.status).toBe(404)
     }
 
-    expect(db.prepare('SELECT COUNT(*) AS c FROM problems').get().c).toBe(before)
-    expect(db.prepare('SELECT COUNT(*) AS c FROM submissions').get().c).toBe(subsBefore)
+    expect((await db.get('SELECT COUNT(*) AS c FROM problems')).c).toBe(before)
+    expect((await db.get('SELECT COUNT(*) AS c FROM submissions')).c).toBe(subsBefore)
   })
 
   it('still grades and records submissions for real problems', async () => {
@@ -267,15 +272,15 @@ describe('judge routes do not create problems from client input', () => {
   })
 
   it('returns 422 for unsupported languages without recording a submission', async () => {
-    const subsBefore = db.prepare('SELECT COUNT(*) AS c FROM submissions').get().c
+    const subsBefore = (await db.get('SELECT COUNT(*) AS c FROM submissions')).c
     const res = await post('/api/submissions', { problem_id: 2, language: 'Java', code: 'class A {}' })
     expect(res.status).toBe(422)
-    expect(db.prepare('SELECT COUNT(*) AS c FROM submissions').get().c).toBe(subsBefore)
+    expect((await db.get('SELECT COUNT(*) AS c FROM submissions')).c).toBe(subsBefore)
   })
 })
 
 describe('migrations directory is configurable', () => {
-  it('reads migrations from MIGRATIONS_DIR', () => {
+  it('reads migrations from MIGRATIONS_DIR', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-mig-'))
     const migDir = path.join(tmp, 'migs')
     fs.mkdirSync(migDir)
@@ -287,16 +292,55 @@ describe('migrations directory is configurable', () => {
     const prev = process.env.MIGRATIONS_DIR
     process.env.MIGRATIONS_DIR = migDir
     try {
-      const mdb = initDatabase(dbFile)
-      const row = mdb
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'marker_table'")
-        .get()
+      const mdb = (await initDatabase(dbFile))
+      const row = (await mdb.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'marker_table'"))
       expect(row).toBeTruthy()
-      closeDatabase(dbFile)
+      await closeDatabase(dbFile)
     } finally {
       if (prev === undefined) delete process.env.MIGRATIONS_DIR
       else process.env.MIGRATIONS_DIR = prev
       fs.rmSync(tmp, { recursive: true, force: true })
     }
+  })
+})
+
+describe('Judge0 hosting and the Vercel guard', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('uses RapidAPI headers for RapidAPI-hosted Judge0 and X-Auth-Token otherwise', () => {
+    expect(judge0AuthHeaders('https://judge0-ce.p.rapidapi.com', 'k1')).toEqual({
+      'X-RapidAPI-Key': 'k1',
+      'X-RapidAPI-Host': 'judge0-ce.p.rapidapi.com',
+    })
+    expect(judge0AuthHeaders('https://judge0.example.edu', 'k2')).toEqual({ 'X-Auth-Token': 'k2' })
+    expect(judge0AuthHeaders('https://judge0-ce.p.rapidapi.com', '')).toEqual({})
+  })
+
+  it('sends the RapidAPI headers on a real submission', async () => {
+    const requests = installFakeJudge0()
+    const verdict = await evaluateSubmission({
+      language: 'JavaScript',
+      code: CORRECT_JS,
+      testCases: TWO_SUM_CASES,
+      judge0Url: 'https://judge0-ce.p.rapidapi.com',
+      judge0ApiKey: 'rapid-key',
+    })
+    expect(verdict.status).toBe('Accepted')
+    expect(requests[0].headers).toMatchObject({ 'X-RapidAPI-Key': 'rapid-key', 'X-RapidAPI-Host': 'judge0-ce.p.rapidapi.com' })
+  })
+
+  it('reports a used-up daily quota (429) as a 503 the UI can explain', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 429, json: async () => ({}) })))
+    await expect(
+      evaluateSubmission({ language: 'JavaScript', code: CORRECT_JS, testCases: TWO_SUM_CASES, judge0Url: 'https://judge0-ce.p.rapidapi.com', judge0ApiKey: 'k' })
+    ).rejects.toMatchObject({ status: 503 })
+  })
+
+  it('never allows the in-process sandbox on Vercel, even with the unsafe opt-in', () => {
+    expect(isLocalJudgeAllowed({ VERCEL: '1', NODE_ENV: 'production', ALLOW_UNSAFE_LOCAL_JUDGE: 'true' })).toBe(false)
+    expect(isLocalJudgeAllowed({ VERCEL: '1' })).toBe(false)
+    expect(isLocalJudgeAllowed({ NODE_ENV: 'development' })).toBe(true)
   })
 })
