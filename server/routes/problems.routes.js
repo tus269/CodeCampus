@@ -1,11 +1,19 @@
 // File: server/routes/problems.routes.js
 // Endpoints: GET /api/problems, POST /api/judge/run, POST /api/submissions, GET /api/submissions/:id
 import { getEnvConfig } from '../config/env.js'
-import { createJudgeQueue, evaluateSubmission, getProblemTestCases } from '../judge/evaluator.js'
+import {
+  createJudgeQueue,
+  evaluateSubmission,
+  getProblemTestCases,
+  gradeBrowserResult,
+  prepareBrowserJudge,
+  resolveJudgeMode,
+} from '../judge/evaluator.js'
 import { createRateLimiter, getClientIp, readJsonBody, sendError, sendJson } from '../utils/http.js'
 import { getSessionUser } from './auth.routes.js'
 
-const MAX_SUBMISSION_BODY_BYTES = 64 * 1024 // 64 KB max per code submission
+// Code (≤ 64 KB) plus, in browser judging, the outputs the browser reports for every test case
+const MAX_SUBMISSION_BODY_BYTES = 256 * 1024
 
 export function createProblemsMiddleware(
   db,
@@ -22,7 +30,12 @@ export function createProblemsMiddleware(
   })
   const judgeQueue = createJudgeQueue({ concurrency: judgeConcurrency, maxQueueSize: 50 })
 
-  async function runJudgeForProblem({ problemId, language, code, sampleOnly }) {
+  /**
+   * Judges a submission. In browser mode the first call (no clientResult) returns
+   * { needsClientRun, cases, limitMs, language } for the browser to run; the second call carries
+   * the outputs in clientResult and returns the verdict.
+   */
+  async function runJudgeForProblem({ problemId, language, code, sampleOnly, clientResult }) {
     const pid = Number(problemId)
     const problemRow = Number.isInteger(pid)
       ? (await db.get('SELECT id, time_limit FROM problems WHERE id = ?', pid))
@@ -35,6 +48,18 @@ export function createProblemsMiddleware(
     }
 
     const testCases = (await getProblemTestCases(db, pid, { sampleOnly }))
+    const timeLimitMs = Number(problemRow?.time_limit) || 1000
+
+    if (resolveJudgeMode() === 'browser') {
+      if (clientResult === undefined || clientResult === null) {
+        const prepared = prepareBrowserJudge({ language, code, testCases, timeLimitMs })
+        return prepared.verdict || prepared
+      }
+      // Refuse outputs for a language the browser runner does not support
+      prepareBrowserJudge({ language, code: code || ' ', testCases, timeLimitMs })
+      return gradeBrowserResult({ clientResult, testCases, timeLimitMs })
+    }
+
     const { judge0ApiUrl, judge0ApiKey } = getEnvConfig()
 
     return judgeQueue.enqueue(() =>
@@ -42,7 +67,7 @@ export function createProblemsMiddleware(
         language: String(language),
         code: String(code),
         testCases,
-        timeLimitMs: Number(problemRow?.time_limit) || 1000,
+        timeLimitMs,
         judge0Url: judge0ApiUrl,
         judge0ApiKey,
       })
@@ -218,7 +243,7 @@ export function createProblemsMiddleware(
       }
 
       try {
-        const { problem_id = 2, language = 'Python 3', code = '' } = await readJsonBody(
+        const { problem_id = 2, language = 'Python 3', code = '', clientResult } = await readJsonBody(
           req,
           maxBodyBytes
         )
@@ -227,7 +252,10 @@ export function createProblemsMiddleware(
           language,
           code,
           sampleOnly: true,
+          clientResult,
         })
+        // Browser judging: hand the test inputs to the browser, it posts the outputs back
+        if (verdict.needsClientRun) return sendJson(req, res, 200, verdict)
         return sendJson(req, res, 200, {
           verdict: verdict.verdict,
           status: verdict.status,
@@ -259,7 +287,7 @@ export function createProblemsMiddleware(
       }
 
       try {
-        const { problem_id = 2, language = 'Python 3', code = '' } = await readJsonBody(
+        const { problem_id = 2, language = 'Python 3', code = '', clientResult } = await readJsonBody(
           req,
           maxBodyBytes
         )
@@ -269,7 +297,10 @@ export function createProblemsMiddleware(
           language,
           code,
           sampleOnly: false,
+          clientResult,
         })
+        // Browser judging: nothing is recorded until the browser posts the outputs back
+        if (verdict.needsClientRun) return sendJson(req, res, 200, verdict)
 
         const session = (await getSessionUser(db, req))
         const userId = session ? Number(session.userId) : null

@@ -350,120 +350,14 @@ export function gradeEnvelope({ envelope, testCases, judgeMode, limitMs }) {
 // Harness programs (only see the code and the argument lists, never expected outputs)
 // ---------------------------------------------------------------------------------------------
 
-// NOTE: embedded in a JS template literal: avoid backslashes and "${" in this Python source.
-const PYTHON_HARNESS = `
-import builtins, inspect, io, json, sys, time
-
-payload = json.loads(sys.stdin.read())
-_nonce = payload['nonce']
-code = payload['code']
-cases = payload['cases']
-_real_stdout = sys.stdout
-
-def _emit(obj):
-    _real_stdout.write(_nonce + json.dumps(obj) + chr(10))
-    _real_stdout.flush()
-
-def _memory_mb():
-    try:
-        import resource
-        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        return round(rss / (1048576.0 if sys.platform == 'darwin' else 1024.0), 1)
-    except Exception:
-        return 0
-
-def _describe(e):
-    try:
-        return type(e).__name__ + ': ' + str(e)
-    except BaseException:
-        return 'Error'
-
-if payload.get('memoryLimitMb'):
-    try:
-        import resource
-        _limit = int(payload['memoryLimitMb']) * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (_limit, _limit))
-    except Exception:
-        pass
-
-ALLOWED_MODULES = {
-    'math', 'collections', 'heapq', 'bisect', 'itertools', 'functools',
-    're', 'string', 'typing', 'copy', 'dataclasses', 'enum',
-    'fractions', 'decimal', 'random', 'statistics', 'array', 'queue', 'operator'
+// Shared with the in-browser Pyodide judge (copied to public/judge/ at build). Read on first use.
+let pythonHarness = null
+function getPythonHarness() {
+  if (pythonHarness === null) {
+    pythonHarness = fs.readFileSync(path.join(JUDGE_DIR, 'python_harness.py'), 'utf8')
+  }
+  return pythonHarness
 }
-
-_orig_import = builtins.__import__
-def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
-    root = name.split('.')[0]
-    if root not in ALLOWED_MODULES:
-        raise ImportError("Module '" + name + "' is not allowed in sandbox")
-    return _orig_import(name, globals, locals, fromlist, level)
-
-SAFE_BUILTINS = {
-    k: getattr(builtins, k)
-    for k in dir(builtins)
-    if k not in ('open', 'eval', 'exec', 'compile', 'input', 'breakpoint', 'help', 'license', 'credits', 'copyright', '__import__')
-}
-SAFE_BUILTINS['__import__'] = _safe_import
-
-# User output goes to a buffer: only nonce-tagged lines written by _emit reach the host.
-sys.stdout = io.StringIO()
-start = time.perf_counter()
-
-def _elapsed():
-    return max(1, int((time.perf_counter() - start) * 1000))
-
-try:
-    compiled = compile(code, 'solution.py', 'exec')
-except SyntaxError as e:
-    _emit({'phase': 'compile', 'detail': 'SyntaxError (line ' + str(e.lineno) + '): ' + str(e.msg)})
-    sys.exit(0)
-
-ns = {'__builtins__': SAFE_BUILTINS}
-try:
-    exec(compiled, ns)
-    solve_fn = None
-    if 'Solution' in ns and isinstance(ns['Solution'], type):
-        inst = ns['Solution']()
-        if hasattr(inst, 'solve') and callable(inst.solve):
-            solve_fn = inst.solve
-    if solve_fn is None and 'solve' in ns and callable(ns['solve']):
-        solve_fn = ns['solve']
-except MemoryError:
-    _emit({'phase': 'oom', 'elapsedMs': _elapsed()})
-    sys.exit(0)
-except BaseException as e:
-    _emit({'phase': 'init', 'detail': _describe(e), 'elapsedMs': _elapsed()})
-    sys.exit(0)
-
-if solve_fn is None:
-    _emit({'phase': 'missing'})
-    sys.exit(0)
-
-try:
-    params = list(inspect.signature(solve_fn).parameters.values())
-    has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
-    max_pos = len([p for p in params if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)])
-except (TypeError, ValueError):
-    has_varargs, max_pos = True, 0
-
-results = []
-for args in cases:
-    args = list(args)
-    if not has_varargs and len(args) > max_pos:
-        args = args[:max_pos]
-    try:
-        actual = solve_fn(*args)
-        results.append({'kind': 'ok', 'json': json.dumps(actual)})
-    except MemoryError:
-        results.append({'kind': 'error', 'message': 'MemoryError: vượt quá giới hạn bộ nhớ'})
-        break
-    except BaseException as e:
-        results.append({'kind': 'error', 'message': _describe(e)[:500]})
-        break
-
-_emit({'phase': 'run', 'results': results, 'elapsedMs': _elapsed(), 'memoryMb': _memory_mb()})
-`
 
 // Plain paths (not URL objects): test environments such as jsdom replace the global URL class.
 const JUDGE_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -586,7 +480,7 @@ async function runPythonLocally({ code, cases, limitMs }) {
   const nonce = newNonce()
   const timeoutMs = Math.max(1500, Math.min(10000, limitMs * Math.max(1, cases.length) + 1000))
   const run = await spawnPythonBinary(
-    ['-I', '-c', PYTHON_HARNESS],
+    ['-I', '-c', getPythonHarness()],
     JSON.stringify({ code, cases, nonce, memoryLimitMb: LOCAL_MEMORY_LIMIT_MB }),
     timeoutMs
   )
@@ -621,7 +515,7 @@ async function runOnJudge0({ lang, code, cases, limitMs, judge0Url, judge0ApiKey
     headers,
     signal: AbortSignal.timeout(30_000),
     body: JSON.stringify({
-      source_code: toBase64(lang === 'python' ? PYTHON_HARNESS : JS_JUDGE0_PROGRAM),
+      source_code: toBase64(lang === 'python' ? getPythonHarness() : JS_JUDGE0_PROGRAM),
       language_id: JUDGE0_LANG_IDS[lang],
       stdin: toBase64(JSON.stringify({ code, cases, nonce, limitMs })),
       cpu_time_limit: cpuSeconds,
@@ -793,4 +687,103 @@ export async function evaluateSubmission({
 
   const envelope = await runPythonLocally({ code: trimmed, cases, limitMs })
   return gradeEnvelope({ envelope, testCases: effectiveCases, judgeMode: 'python-sandbox', limitMs })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Browser judging: the visitor's browser runs the code, the server grades the outputs
+// ---------------------------------------------------------------------------------------------
+//
+// On free serverless hosting there is no isolated sandbox to run untrusted code in (Vercel functions
+// hold the deployment's secrets, and hosted Judge0 is paid). In that case the code runs in the
+// submitter's own browser (JavaScript in a Web Worker, Python on Pyodide) against the test inputs,
+// and only the raw outputs come back. Expected outputs never leave the server and grading still
+// happens here, so passing still requires producing the right answers. Trade-off: hidden test
+// inputs reach the browser, so a determined user could hard-code answers for them.
+
+/**
+ * Which judge runs submissions: a configured Judge0, the in-process sandboxes when allowed
+ * (development and tests), otherwise the submitter's browser.
+ */
+export function resolveJudgeMode(env = process.env) {
+  if (env.JUDGE0_API_URL) return 'judge0'
+  if (env.JUDGE_MODE === 'browser') return 'browser'
+  return isLocalJudgeAllowed(env) ? 'local' : 'browser'
+}
+
+const ENVELOPE_PHASES = new Set(['run', 'compile', 'missing', 'init', 'tle', 'oom', 'crash'])
+const RESULT_KINDS = new Set(['ok', 'error', 'tle'])
+const MAX_OUTPUT_JSON = 64 * 1024
+
+function badClientResult(reason) {
+  const err = new Error(`Kết quả chạy từ trình duyệt không hợp lệ (${reason}).`)
+  err.status = 400
+  return err
+}
+
+const clampNumber = (value, max) => {
+  const n = Number(value)
+  return Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0
+}
+
+/**
+ * Rebuilds an untrusted envelope from the browser with only known fields, types and sizes.
+ * Throws 400 for anything malformed.
+ */
+export function sanitizeClientEnvelope(raw, caseCount) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw badClientResult('định dạng')
+  const phase = String(raw.phase || '')
+  if (!ENVELOPE_PHASES.has(phase)) throw badClientResult('phase')
+  const envelope = {
+    phase,
+    elapsedMs: clampNumber(raw.elapsedMs, 120_000),
+    memoryMb: 0, // the browser cannot measure it reliably; shown as N/A
+  }
+  if (raw.detail !== undefined) envelope.detail = String(raw.detail).slice(0, 2000)
+  if (phase !== 'run') return envelope
+
+  if (!Array.isArray(raw.results) || raw.results.length > caseCount) throw badClientResult('results')
+  envelope.results = raw.results.map((r) => {
+    if (!r || typeof r !== 'object' || !RESULT_KINDS.has(r.kind)) throw badClientResult('result')
+    if (r.kind === 'ok') {
+      if (r.undef === true) return { kind: 'ok', undef: true }
+      const json = String(r.json ?? '')
+      if (json.length > MAX_OUTPUT_JSON) throw badClientResult('output quá lớn')
+      return { kind: 'ok', json }
+    }
+    if (r.kind === 'error') return { kind: 'error', message: String(r.message ?? 'Runtime Error').slice(0, 500) }
+    return { kind: 'tle' }
+  })
+  return envelope
+}
+
+/**
+ * First half of a browser judgement: validates the request and returns what the browser needs to
+ * run (inputs only), or a final verdict when no run is needed (empty code).
+ */
+export function prepareBrowserJudge({ language, code, testCases, timeLimitMs }) {
+  const lang = normalizeLanguage(language)
+  if (lang !== 'python' && lang !== 'javascript') throw unsupportedLanguageError(language)
+  if (!String(code || '').trim()) {
+    return {
+      verdict: makeVerdict('Compile Error', {
+        totalCount: testCases.length,
+        judgeMode: 'browser',
+        detail: 'Mã nguồn không được để trống.',
+      }),
+    }
+  }
+  return {
+    needsClientRun: true,
+    judgeMode: 'browser',
+    language: lang,
+    limitMs: Math.max(50, Math.min(5000, Number(timeLimitMs) || 1000)),
+    cases: testCases.map((tc) => (Array.isArray(tc.args) ? tc.args : [])),
+  }
+}
+
+/** Second half of a browser judgement: grades the outputs the browser reported. */
+export function gradeBrowserResult({ clientResult, testCases, timeLimitMs }) {
+  const envelope = sanitizeClientEnvelope(clientResult, testCases.length)
+  const limitMs = Math.max(50, Math.min(5000, Number(timeLimitMs) || 1000))
+  return gradeEnvelope({ envelope, testCases, judgeMode: 'browser', limitMs })
 }

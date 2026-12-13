@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { getEnvConfig } from './config/env.js'
 import { closeDatabase, initDatabase } from './db/sqlite.js'
-import { isLocalJudgeAllowed } from './judge/evaluator.js'
+import { resolveJudgeMode } from './judge/evaluator.js'
 import { createAuthMiddleware } from './routes/auth.routes.js'
 import { createChatMiddleware } from './routes/chat.routes.js'
 import { createCommunityMiddleware } from './routes/community.routes.js'
@@ -17,6 +17,7 @@ import {
   applyCorsHeaders,
   applySecurityHeaders,
   buildContentSecurityPolicy,
+  buildJudgeWorkerPolicy,
   checkFetchMetadata,
   computeInlineScriptHashes,
   parseAllowedOrigins,
@@ -115,7 +116,12 @@ export function createRequestHandler({
       })
     }
 
-    applySecurityHeaders(req, res, { csp, hstsMaxAge, isProduction })
+    const isJudgeWorker = /^\/judge\/[\w.-]+\.m?js$/.test(String(req.url || '').split('?')[0])
+    applySecurityHeaders(req, res, {
+      csp: isJudgeWorker ? buildJudgeWorkerPolicy(String(req.url).split('?')[0]) : csp,
+      hstsMaxAge,
+      isProduction,
+    })
 
     const cors = applyCorsHeaders(req, res, origins)
     if (cors.isPreflight) {
@@ -135,15 +141,10 @@ export function createRequestHandler({
       try {
         const activeDb = await (db || initDatabase())
         await activeDb.get('SELECT 1 AS ok')
-        const { judge0ApiUrl } = getEnvConfig()
         return sendJson(req, res, 200, {
           status: 'ok',
           db: 'ok',
-          judgeMode: judge0ApiUrl
-            ? 'judge0'
-            : isLocalJudgeAllowed()
-              ? 'sandbox-vm'
-              : 'disabled',
+          judgeMode: { judge0: 'judge0', local: 'sandbox-vm', browser: 'browser' }[resolveJudgeMode()],
           uptimeSeconds: Math.floor((Date.now() - SERVER_STARTED_AT) / 1000),
           timestamp: new Date().toISOString(),
         })

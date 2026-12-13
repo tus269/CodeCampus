@@ -9,7 +9,8 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
 ## Key Features
 
 - **Split-Pane Code Arena (Workspace):**
-  - Multi-language support: Python 3, C++17, and JavaScript.
+  - Graded languages: Python 3 and JavaScript (C++17 and Java are not graded yet).
+  - Runs on free hosting: submissions execute in the visitor's browser (JavaScript in a Web Worker, Python on self-hosted Pyodide/WebAssembly) and the server grades the outputs against expected answers it never sends out.
   - Custom syntax highlighting and line numbering in an accessible, low-latency editor.
   - Real-time testcase execution and verdict simulation for 7 distinct evaluation states: `Accepted`, `Wrong Answer`, `Time Limit Exceeded`, `Runtime Error`, `Compile Error`, `Pending`, and `Judging`.
   - Resizable columns with keyboard navigation support (`role="separator"`, ARIA value attributes).
@@ -19,17 +20,16 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
   - Integrated directly into the coding workspace.
   - NIBI uses Gemini or Ollama Cloud via `/api/chat`, with Gemini preferred when configured. The configured model can share short code examples. The API returns a temporary-unavailable error if no model can answer.
   - Configured with pedagogical system prompts to guide algorithmic thinking, explain edge cases, and analyze Big-O complexity without spoiling solutions.
-  - Offline fallback hints when running without external API keys.
 
 - **RPG Gamification & Progression:**
   - 6 Algorithmic Realms: Beginner Valley, Memory Coast, Monotonic Towers, Binary Peaks, Connected Woodlands, and Memoization Citadel.
-  - Real-time XP rewards, level tracking, streak tracking, and Adventurer Dossier profile statistics.
+  - XP rewards (awarded on the first Accepted per problem), level tracking, and Adventurer Dossier profile statistics.
   - Global podium leaderboard and Guild Tavern community forum.
 
 - **Accessible & Academic Design System:**
   - Classic Navy & Ivory academic aesthetic inspired by monograph typography.
   - Dual theme support (Light Mode Ivory `#F4EFE6` / Dark Mode Navy `#141A26` / System preference sync).
-  - Full WCAG 2.1 AA compliance: all interactive elements and text pass contrast ratios $\ge 4.5:1$.
+  - Accessibility checks with axe-core in the Playwright suite, keyboard-operable panes, and text contrast of at least 4.5:1 in both themes.
   - Zero external CDN dependencies: self-hosted WOFF2 subsets for Inter, JetBrains Mono, Lora, and Pixelify Sans.
   - Motion reduction support (`prefers-reduced-motion: reduce`).
 
@@ -39,7 +39,7 @@ CodeCampus is a modern, high-performance web platform that bridges rigorous algo
 
 - **Zero-Bloat Fullstack Architecture:**
   - Native Node.js HTTP server (`node:http`) with zero heavyweight web framework dependencies.
-  - Embedded SQLite storage using Node 22+ built-in `node:sqlite` (`DatabaseSync`), requiring no native C++ compilation toolchains.
+  - One async database layer over two drivers: built-in `node:sqlite` for local and Docker runs, and [Turso](https://turso.tech) (libSQL over HTTP) on serverless hosts. CI runs the test suite on both.
   - Static SPA hosting with automated HTML5 History API routing fallback.
 
 ---
@@ -77,19 +77,23 @@ CodeCampus/
 │   └── entrypoint.sh              # Fixes DB volume ownership, then drops to the `node` user
 ├── public/
 │   ├── fonts/                     # Local WOFF2 font files (Inter, JetBrains Mono, Lora, Pixelify)
+│   ├── judge/                     # In-browser judge workers (JavaScript, Python on Pyodide)
 │   ├── favicon.svg                # Application favicon
 │   ├── logo.png                   # Brand icon
 │   ├── robots.txt                 # Search engine directives
 │   └── sitemap.xml                # SEO sitemap
 ├── scripts/
+│   ├── copy-judge-assets.mjs      # Copies Pyodide + the Python harness into public/ before dev/build
 │   └── prerender.mjs              # Post-build semantic HTML static prerendering script
 ├── server/
 │   ├── config/
 │   │   └── env.js                 # Zero-dependency environment variable parser
 │   ├── db/
-│   │   └── sqlite.js              # Native SQLite connection & auto-migration runner
+│   │   ├── client.js              # Async DB facade over node:sqlite and libSQL (Turso)
+│   │   └── sqlite.js              # Driver selection & auto-migration runner
 │   ├── judge/
-│   │   ├── evaluator.js           # Judge backends (Judge0 / local) + host-side grading
+│   │   ├── evaluator.js           # Judge backends (Judge0 / local / browser) + server-side grading
+│   │   ├── python_harness.py      # Python solve() runner (local, Judge0 and Pyodide in the browser)
 │   │   ├── jsRunner.cjs           # JS solve() runner (shared by the worker and Judge0)
 │   │   └── jsWorker.js            # Memory-capped worker thread for local JS judging
 │   ├── routes/
@@ -159,7 +163,8 @@ Available environment variables:
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model id used by the AI Mentor |
 | `ALLOWED_ORIGINS` | prod: `https://codecampus.edu.vn` | Comma-separated CORS allowlist (`*` is ignored) |
 | `HSTS_MAX_AGE` | `300` | HSTS `max-age` in seconds |
-| `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Judge0 endpoint for isolated grading. **Required in production.** A `*.rapidapi.com` URL (Judge0 CE on RapidAPI) gets `X-RapidAPI-*` headers; anything else gets `X-Auth-Token` |
+| `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Optional Judge0 endpoint, which runs code on a server instead of in the browser. A `*.rapidapi.com` URL gets `X-RapidAPI-*` headers (RapidAPI's Judge0 is paid per submission); anything else gets `X-Auth-Token` (self-hosted) |
+| `JUDGE_MODE` | *(auto)* | Set to `browser` to force browser judging, e.g. to try it in development |
 | `ALLOW_UNSAFE_LOCAL_JUDGE` | `false` | Allow in-process JS/Python judging when `NODE_ENV=production`. These sandboxes are **not** a security boundary. **Ignored on Vercel**, where local judging is always off |
 | `TRUST_PROXY` | `false` | Read the client IP from `X-Forwarded-For` (rightmost hop). Enable only behind your own reverse proxy |
 | `MIGRATIONS_DIR` | `./database/migrations` | Where SQL migrations are read from (the Docker image uses `/app/migrations`) |
@@ -169,8 +174,16 @@ Available environment variables:
 | Mode | When | Languages |
 | :--- | :--- | :--- |
 | `judge0` | `JUDGE0_API_URL` is set | Python 3, JavaScript (all sample + hidden cases, graded on the server) |
-| `sandbox-vm` / `python-sandbox` | Development, or production with `ALLOW_UNSAFE_LOCAL_JUDGE=true` | JavaScript (memory-capped worker thread), Python 3 (`python -I` subprocess) |
-| `disabled` | Production without Judge0 | Judge endpoints answer `503` |
+| `sandbox-vm` / `python-sandbox` | Development, or production with `ALLOW_UNSAFE_LOCAL_JUDGE=true` (never on Vercel) | JavaScript (memory-capped worker thread), Python 3 (`python -I` subprocess) |
+| `browser` | Production without Judge0 (this is what the live site uses) | JavaScript (Web Worker), Python 3 (Pyodide, self-hosted under `/pyodide/`) |
+
+How browser judging works:
+
+1. The page posts the code; the server answers with the test **inputs** only (`needsClientRun`).
+2. The browser runs `solve()` on them in a Web Worker. The worker gets its own CSP (`connect-src 'none'` for JavaScript) and is terminated when a case runs past the time limit.
+3. The page posts the raw outputs back; the server validates their shape and size, grades them against the expected outputs, and records the submission and XP.
+
+Expected outputs never leave the server, and no user code runs next to the server's secrets. The trade-off: hidden test inputs reach the browser, so a determined user could hard-code answers for them. For a practice site that is acceptable; for graded contests, configure Judge0.
 
 C++17 and Java do not have a `solve()` harness yet: submissions in those languages are rejected with `422` (local mode still reports real C++ compile errors).
 
@@ -251,9 +264,20 @@ The whole app (static frontend + `/api/*` Node server) runs on Vercel. A Vercel 
 | Concern | Service | Vercel environment variables |
 | :--- | :--- | :--- |
 | Database | [Turso](https://turso.tech) — add it from the Vercel Marketplace (free tier, no card); it fills the variables in | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` |
-| Judging untrusted code | [Judge0 CE on RapidAPI](https://rapidapi.com/judge0-official/api/judge0-ce) (free tier) | `JUDGE0_API_URL=https://judge0-ce.p.rapidapi.com`, `JUDGE0_API_KEY` |
+| Judging untrusted code | The visitor's browser (see [Judge modes](#judge-modes)), no service needed | none |
 
-Also set `NODE_ENV=production`, `TRUST_PROXY=true`, `ALLOWED_ORIGINS=https://<your-domain>` and the AI keys (`GEMINI_API_KEY` / `OLLAMA_API_KEY`), then redeploy. Remove `ALLOW_UNSAFE_LOCAL_JUDGE` and `DB_PATH` if they were set. Migrations run automatically on the first request. Check `GET /api/healthz`: it should report `"db": "ok"` and `"judgeMode": "judge0"`.
+Also set `NODE_ENV=production`, `TRUST_PROXY=true`, `ALLOWED_ORIGINS=https://<your-domain>` and `GEMINI_API_KEY`, then redeploy. Remove `ALLOW_UNSAFE_LOCAL_JUDGE`, `DB_PATH` and `JUDGE0_*` if they were set. Migrations run automatically on the first request. Check `GET /api/healthz`: it should report `"db": "ok"` and `"judgeMode": "browser"`.
+
+### Running at no cost
+
+| Service | Plan | What happens at the limit |
+| :--- | :--- | :--- |
+| Vercel | Hobby (non-commercial) | The project is paused until the next cycle; there is no overage billing |
+| Turso | Free (no card) | Nothing is billed without a card on file; overages exist only on paid plans |
+| Gemini API | Free tier, `gemini-3.5-flash-lite` | Requests get `429` and NIBI reports it is unavailable. Keep billing off on the Google Cloud project that owns the key, or usage is charged |
+| Judging | In the browser | Nothing to pay |
+
+Do **not** set `OLLAMA_API_KEY` on a free deployment: Ollama Cloud bills per token, and it is used whenever no Gemini key is set.
 
 To run the test suite through the same libSQL driver Turso uses: `DB_DRIVER=libsql pnpm test`.
 
@@ -272,14 +296,14 @@ docker run -d -p 3001:3001 --name codecampus-app codecampus:latest
 The image is a two-stage Alpine build: dependencies and the frontend are built in the first stage; the runtime stage only contains `server/`, `dist/` and the migrations, and runs as the unprivileged `node` user.
 
 - **Persistent data:** mount a volume on `/app/database` (e.g. `-v codecampus-data:/app/database`). Migrations live in `/app/migrations`, outside the volume, so new migrations from a newer image are always applied.
-- **Judging:** set `JUDGE0_API_URL` (and `JUDGE0_API_KEY` if needed). Without it, judge endpoints answer `503`. To use the unsafe local judge anyway, build with `--build-arg INSTALL_PYTHON=true` and run with `-e ALLOW_UNSAFE_LOCAL_JUDGE=true`.
+- **Judging:** submissions run in the visitor's browser by default. Set `JUDGE0_API_URL` (and `JUDGE0_API_KEY` if needed) to run them on Judge0 instead. To use the unsafe local judge, build with `--build-arg INSTALL_PYTHON=true` and run with `-e ALLOW_UNSAFE_LOCAL_JUDGE=true`.
 - **Behind a reverse proxy:** add `-e TRUST_PROXY=true` so rate limits use the real client IP.
 
 ---
 
 ## Future Improvements
 
-1. **C++17 / Java harnesses:** Generate per-problem `solve()` wrappers (typed signatures) so compiled languages can be graded through Judge0.
+1. **C++17 / Java harnesses:** Generate per-problem `solve()` wrappers (typed signatures) so compiled languages can be graded (Judge0, or WebAssembly toolchains in the browser).
 2. **Real-time Live Contest Socket:** Implement WebSocket broadcasting for live scoreboard updates and real-time contest announcements.
 3. **OAuth Authentication:** Provide sign-in integrations with GitHub and Google alongside the existing local session system.
 4. **Additional Compilers & Languages:** Expand the judge workspace to support Rust, Go, Java, and C#.

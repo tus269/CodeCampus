@@ -5,8 +5,8 @@
   "description": "CodeCampus Online Judge Platform with SQLite Database & Gemini AI Mentor",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && node scripts/prerender.mjs",
+    "dev": "node scripts/copy-judge-assets.mjs && vite",
+    "build": "node scripts/copy-judge-assets.mjs && vite build && node scripts/prerender.mjs",
     "preview": "vite preview",
     "start": "node --no-warnings server/index.js",
     "db:migrate": "node --no-warnings -e \"import('./server/db/sqlite.js').then(async m => { await m.initDatabase(); await m.closeDatabase(); console.log('Database schema & seed migrated successfully.'); })\"",
@@ -33,6 +33,7 @@
     "jsdom": "^30.1.3",
     "oxfmt": "^0.2.0",
     "oxlint": "^1.90.0",
+    "pyodide": "^314.0.8",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0",
     "vite": "^8.1.7",

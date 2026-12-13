@@ -221,6 +221,7 @@ export const vi: Record<string, string> = {
   'workspace.acceptedToastMsg': 'Accepted! Bạn đã giải thành công bài tập #{id} {title}',
   'workspace.acceptedAgainTitle': 'Accepted lần nữa — bài này đã được tính XP trước đó',
   'workspace.runningSampleMsg': 'Đang chạy các test mẫu…',
+  'workspace.browserJudgeLoadingMsg': 'Đang tải Python trong trình duyệt (chỉ lần đầu, vài giây)…',
   'workspace.backToProblems': '← Danh sách bài',
   'workspace.submissionsNav': 'Lịch sử nộp',
   'workspace.academicHintBtn': 'Gợi ý AI',
