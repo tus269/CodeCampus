@@ -1,272 +1,208 @@
 # CodeCampus
 
-> **Academic Online Judge & RPG Coding Adventure Platform**
+[![CI](https://github.com/tus269/CodeCampus/actions/workflows/ci.yml/badge.svg)](https://github.com/tus269/CodeCampus/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-CodeCampus is a modern, high-performance web platform that bridges rigorous algorithmic practice with RPG-inspired gamification. Inspired by the split-pane problem-solving environment of LeetCode and the learning progression of Codédex, CodeCampus delivers an interactive code arena featuring an embedded Socratic AI Mentor powered by Google Gemini.
+An online judge for practicing algorithms in Python and JavaScript, with game-style progression and an AI tutor that gives hints instead of answers. The UI is in English and Vietnamese.
 
----
+Live demo: **https://codecampus-vn.vercel.app**
 
-## Key Features
+![Solving Two Sum in the workspace: problem statement on the left, Python editor and an Accepted result on the right](docs/screenshots/workspace.png)
 
-- **Split-Pane Code Arena (Workspace):**
-  - Multi-language support: Python 3, C++17, and JavaScript.
-  - Custom syntax highlighting and line numbering in an accessible, low-latency editor.
-  - Real-time testcase execution and verdict simulation for 7 distinct evaluation states: `Accepted`, `Wrong Answer`, `Time Limit Exceeded`, `Runtime Error`, `Compile Error`, `Pending`, and `Judging`.
-  - Resizable columns with keyboard navigation support (`role="separator"`, ARIA value attributes).
-  - Unsaved changes protection via browser navigation guards.
+| Problem set | Learning realms |
+| :---: | :---: |
+| ![Problem set with topic and difficulty filters](docs/screenshots/problems.png) | ![Learning realms page](docs/screenshots/learn.png) |
 
-- **Socratic AI Mentor (NIBI):**
-  - Integrated directly into the coding workspace.
-  - NIBI uses Gemini or Ollama Cloud via `/api/chat`, with Gemini preferred when configured. The configured model can share short code examples. The API returns a temporary-unavailable error if no model can answer.
-  - Configured with pedagogical system prompts to guide algorithmic thinking, explain edge cases, and analyze Big-O complexity without spoiling solutions.
-  - Offline fallback hints when running without external API keys.
+## What it does
 
-- **RPG Gamification & Progression:**
-  - 6 Algorithmic Realms: Beginner Valley, Memory Coast, Monotonic Towers, Binary Peaks, Connected Woodlands, and Memoization Citadel.
-  - Real-time XP rewards, level tracking, streak tracking, and Adventurer Dossier profile statistics.
-  - Global podium leaderboard and Guild Tavern community forum.
+- 65 problems with 239 test cases (109 of them hidden), graded for Python 3 and JavaScript.
+- A split-pane workspace: problem statement, code editor, sample runs (`Run`) and full submissions (`Submit`), with verdicts `Accepted`, `Wrong Answer`, `Time Limit Exceeded`, `Runtime Error` and `Compile Error`.
+- NIBI, a tutor built on Gemini that knows the current problem and is prompted to give the next step, an edge case or a complexity explanation, never a full solution. Replies that contain a complete `solve()` are dropped on the server.
+- XP and levels for the first Accepted on each problem, six learning realms, a leaderboard, and a community forum with posts, comments and votes.
+- Accounts with session cookies, a submission history, light and dark themes, and keyboard shortcuts.
 
-- **Accessible & Academic Design System:**
-  - Classic Navy & Ivory academic aesthetic inspired by monograph typography.
-  - Dual theme support (Light Mode Ivory `#F4EFE6` / Dark Mode Navy `#141A26` / System preference sync).
-  - Full WCAG 2.1 AA compliance: all interactive elements and text pass contrast ratios $\ge 4.5:1$.
-  - Zero external CDN dependencies: self-hosted WOFF2 subsets for Inter, JetBrains Mono, Lora, and Pixelify Sans.
-  - Motion reduction support (`prefers-reduced-motion: reduce`).
+## Engineering highlights
 
-- **Internationalization (i18n):**
-  - Full dual-language support (English and Vietnamese) with instant tab synchronization and dynamic HTML lang updates.
-  - Standardized English algorithmic verdicts preserved across all locales.
+### Judging untrusted code at no cost
 
-- **Zero-Bloat Fullstack Architecture:**
-  - Native Node.js HTTP server (`node:http`) with zero heavyweight web framework dependencies.
-  - Embedded SQLite storage using Node 22+ built-in `node:sqlite` (`DatabaseSync`), requiring no native C++ compilation toolchains.
-  - Static SPA hosting with automated HTML5 History API routing fallback.
+Running user code inside the Vercel function would put it next to the server's API keys, and hosted judges such as Judge0 on RapidAPI charge per submission. So in production the visitor's browser runs the code, and the server keeps the answers:
 
----
+1. The page posts the code. The server replies with the test inputs only.
+2. The browser runs `solve()` in a Web Worker: JavaScript directly, Python on [Pyodide](https://pyodide.org) (CPython compiled to WebAssembly, served from this site). A worker that runs past the time limit is terminated, which stops infinite loops.
+3. The page posts the raw outputs back. The server checks their shape and size, compares them with the expected outputs, and records the verdict and XP.
 
-## Tech Stack
+Expected outputs never leave the server. The judge workers get their own Content Security Policy; the JavaScript worker has `connect-src 'none'`, so submitted code cannot call the API with the user's cookies. The weak point: hidden test inputs reach the browser, so someone determined could hard-code answers. That is acceptable for a practice site; graded contests would need a self-hosted Judge0, which the server also supports.
 
-| Domain | Technologies |
-| :--- | :--- |
-| **Frontend** | React 19, TypeScript 5.7, Tailwind CSS v4, Vite 8 |
-| **Backend** | Node.js 22+, `node:http`, `node:sqlite` (SQLite3) |
-| **AI Integration** | Google Gemini REST API (configurable model) |
-| **Testing** | Vitest 5, React Testing Library, jsdom, Playwright |
-| **Linting & Formatting** | oxlint, oxfmt |
-| **CI / DevOps** | GitHub Actions, Docker (Node 24 Alpine), Lighthouse CI |
-
----
-
-## Project Structure
-
-```text
-CodeCampus/
-├── .github/
-│   ├── workflows/ci.yml           # Automated CI: Install, Lint, Typecheck, Test, Build, LHCI
-│   └── lighthouserc.json          # Lighthouse accessibility threshold configurations
-├── database/
-│   └── migrations/                # Applied once each, in order, tracked in `schema_migrations`
-│       ├── 001_add_oj_schema.sql  # Core OJ schema & initial seed data (QingdaoU standard)
-│       ├── 002_auth_and_indexes.sql            # Sessions, auth columns, indexes
-│       ├── 003_problem_test_cases.sql          # Structured sample + hidden test cases
-│       ├── 004_complete_problems_and_test_cases.sql  # Full 65-problem bank with test cases
-│       ├── 005_community_progress_and_indexes.sql    # Community posts/votes/comments, progress
-│       ├── 006_remove_seed_user.sql            # Drops the placeholder seed account
-│       └── 007_resync_post_upvotes.sql         # Recomputes post vote counts from the votes table
-├── docker/
-│   └── entrypoint.sh              # Fixes DB volume ownership, then drops to the `node` user
-├── public/
-│   ├── fonts/                     # Local WOFF2 font files (Inter, JetBrains Mono, Lora, Pixelify)
-│   ├── favicon.svg                # Application favicon
-│   ├── logo.png                   # Brand icon
-│   ├── robots.txt                 # Search engine directives
-│   └── sitemap.xml                # SEO sitemap
-├── scripts/
-│   └── prerender.mjs              # Post-build semantic HTML static prerendering script
-├── server/
-│   ├── config/
-│   │   └── env.js                 # Zero-dependency environment variable parser
-│   ├── db/
-│   │   └── sqlite.js              # Native SQLite connection & auto-migration runner
-│   ├── judge/
-│   │   ├── evaluator.js           # Judge backends (Judge0 / local) + host-side grading
-│   │   ├── jsRunner.cjs           # JS solve() runner (shared by the worker and Judge0)
-│   │   └── jsWorker.js            # Memory-capped worker thread for local JS judging
-│   ├── routes/
-│   │   ├── auth.routes.js         # Accounts & sessions (/api/auth)
-│   │   ├── chat.routes.js         # AI Mentor API routes (/api/chat)
-│   │   ├── community.routes.js    # Community, leaderboard & progress (/api/community, ...)
-│   │   └── problems.routes.js     # Problems, judge & submissions (/api/problems, /api/judge)
-│   ├── utils/                     # HTTP helpers, rate limiter, security headers, logger
-│   └── index.js                   # Unified Fullstack HTTP server & Static SPA host
-├── src/
-│   ├── components/
-│   │   ├── common/                # Atomic UI primitives (Button, Badge, Editor, Modal, Skeleton)
-│   │   ├── judge/                 # Workspace-specific components (ChatAssistant)
-│   │   └── layout/                # Layout structures (Header, Footer, HeroScene)
-│   ├── data/                      # Static content: problem bank, learning tracks, community seed data
-│   ├── hooks/                     # Custom React hooks (useTheme, useProgression, useFetch, etc.)
-│   ├── i18n/                      # Internationalization dictionaries (EN/VI) & context
-│   ├── pages/                     # 13 Application views (Home, Problems, Workspace, Learn, etc.)
-│   ├── test/                      # Vitest unit test suites & test setup
-│   ├── types/                     # TypeScript domain models and interface declarations
-│   ├── utils/                     # Client runtime utilities (router, storage, formatters, hotkeys)
-│   ├── App.tsx                    # Central client router with code-splitting
-│   ├── index.css                  # Global design tokens and Tailwind CSS v4 layer styles
-│   └── main.tsx                   # React DOM root entrypoint
-├── .env.example                   # Environment configuration template
-├── .gitattributes                 # Line-ending normalization rules
-├── .gitignore                     # Production Git exclusion specification
-├── .oxlintrc.json                 # Fast Rust-based linter configuration
-├── Dockerfile                     # Multi-stage production container definition
-├── index.html                     # SPA HTML shell with Open Graph and preloads
-├── package.json                   # Dependency declarations and npm scripts
-├── playwright.config.ts           # End-to-End testing configuration
-├── pnpm-lock.yaml                 # Reproducible dependency lockfile
-├── server.js                      # Root PaaS hosting entrypoint bridge
-├── tsconfig.json                  # Strict TypeScript compiler options
-├── vite.config.ts                 # Vite bundler configuration & API middleware plugin
-└── vitest.config.ts               # Unit test runner configuration
+```mermaid
+sequenceDiagram
+    participant B as Browser (Web Worker)
+    participant S as Node server
+    participant D as Database
+    B->>S: POST /api/submissions { code }
+    S->>D: load test cases
+    S-->>B: { needsClientRun, cases: inputs only }
+    B->>B: run solve() on each input (JS or Pyodide)
+    B->>S: POST /api/submissions { code, clientResult: outputs }
+    S->>S: validate, compare with expected outputs
+    S->>D: save submission, update XP
+    S-->>B: verdict
 ```
 
----
+### One database layer, two drivers
 
-## Prerequisites
+The server talks to a small async interface (`get`, `all`, `run`, `transaction`). It runs on Node's built-in `node:sqlite` locally and in Docker, and on [Turso](https://turso.tech) (libSQL over HTTP) on Vercel, whose functions have no persistent disk. Foreign keys are off over Turso's HTTP API, so deletes that rely on cascades are written out explicitly inside a transaction. CI runs the unit tests against both drivers.
 
-- **Node.js:** `v22.0.0` or later (required for native `node:sqlite` and modern ECMAScript features).
-- **Package Manager:** `pnpm` (recommended) or `npm`.
+### Security
 
----
+- Passwords hashed with scrypt and compared with `timingSafeEqual`. Sessions live in an `HttpOnly`, `SameSite=Lax`, `__Host-` prefixed cookie.
+- A strict CSP built from hashes of the inline scripts (no `unsafe-inline`), plus HSTS, `X-Frame-Options` and a CORS allowlist.
+- Rate limits on login, judging and chat, and request body size limits.
+- Tests for data isolation between users, such as reading another user's submission by id.
 
-## Environment Configuration
+### Running at $0
 
-Copy `.env.example` to create your local `.env` file:
+| Service | Plan | At the limit |
+| :--- | :--- | :--- |
+| Vercel | Hobby | The project pauses; there is no overage billing |
+| Turso | Free, no card | Nothing to bill without a card on file |
+| Gemini API | Free tier, `gemini-3.5-flash-lite` only | NIBI stops at a daily cap stored in the database (`GEMINI_DAILY_LIMIT`, default 200), below the free quota |
+| Judging | In the browser | Nothing to pay |
+
+The code calls no paid service: there is no paid AI provider, and a RapidAPI Judge0 URL is ignored. Google only charges if billing is turned on for the project that owns the Gemini key, so keep it off.
+
+### Testing
+
+- 167 unit and integration tests (Vitest), run in CI on SQLite and again on the libSQL driver.
+- Playwright end-to-end tests for the judge flow and workspace tools, with axe-core accessibility checks.
+- Lighthouse CI fails the build when the accessibility score drops below 0.9.
+- Strict TypeScript, oxlint, and a production build on every push.
+
+## Tech stack
+
+| Area | Tools |
+| :--- | :--- |
+| Frontend | React 19, TypeScript 5.7, Tailwind CSS 4, Vite 8 |
+| Backend | Node.js 22+ (`node:http`, no web framework), `node:sqlite`, libSQL / Turso |
+| Judge | Web Workers, Pyodide (WebAssembly); optional self-hosted Judge0 |
+| AI | Gemini API (`gemini-3.5-flash-lite`) |
+| Testing | Vitest, React Testing Library, Playwright, axe-core, Lighthouse CI |
+| Tooling | GitHub Actions, Docker (Node 24 Alpine), oxlint, oxfmt |
+
+## Getting started
+
+You need Node.js 22 or later and pnpm (npm also works).
 
 ```bash
-cp .env.example .env
+pnpm install
+cp .env.example .env    # optional: add GEMINI_API_KEY to enable NIBI
+npm run dev             # frontend + API on http://localhost:5173
 ```
 
-Available environment variables:
+In development the server judges code in-process, so Python 3 must be on your `PATH` to run Python submissions. Set `JUDGE_MODE=browser` to use the in-browser judge instead.
+
+To run the production build on one port:
+
+```bash
+npm run build
+npm start               # http://localhost:3001
+```
+
+The database migrates itself on startup. To run the migrations on their own: `npm run db:migrate`.
+
+### Checks
+
+```bash
+npm run typecheck
+npm run lint
+npm test                          # unit tests on node:sqlite
+DB_DRIVER=libsql npm test         # the same tests on the libSQL driver
+npm run test:e2e                  # Playwright
+```
+
+## Configuration
+
+Copy `.env.example` to `.env`. All variables are optional in development.
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `PORT` | `3001` | Port for the unified backend server and API endpoints |
-| `DB_PATH` | `./database/oj.sqlite` | Filepath for the SQLite database instance |
-| `OLLAMA_API_KEY` | *(Optional)* | Backend-only key for [Ollama Cloud](https://docs.ollama.com/api/authentication). Never configure it on the frontend. |
-| `OLLAMA_MODEL` | `gemma4:31b` | Model name for the Ollama Cloud chat API. |
-| `GEMINI_API_KEY` | *(Optional)* | Backend-only key for Gemini, the preferred provider when configured. |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model id used by the AI Mentor |
+| `PORT` | `3001` | Port for the server and API |
+| `DB_PATH` | `./database/oj.sqlite` | SQLite file for local and Docker runs |
+| `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` | *(empty)* | Use [Turso](https://turso.tech) instead of the local file. Required on serverless hosts such as Vercel, which have no persistent disk |
+| `GEMINI_API_KEY` | *(empty)* | Server-only key for NIBI. Without it NIBI reports that it is unavailable |
+| `GEMINI_DAILY_LIMIT` | `200` | Most Gemini requests NIBI makes per day, counted in Pacific time when Gemini quotas reset. Later questions get a "come back tomorrow" message |
 | `ALLOWED_ORIGINS` | prod: `https://codecampus.edu.vn` | Comma-separated CORS allowlist (`*` is ignored) |
 | `HSTS_MAX_AGE` | `300` | HSTS `max-age` in seconds |
-| `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Judge0 endpoint for isolated grading. **Required in production** unless `ALLOW_UNSAFE_LOCAL_JUDGE=true` |
-| `ALLOW_UNSAFE_LOCAL_JUDGE` | `false` | Allow in-process JS/Python judging when `NODE_ENV=production`. These sandboxes are **not** a security boundary |
+| `JUDGE_MODE` | *(auto)* | `browser` forces the in-browser judge |
+| `JUDGE0_API_URL` / `JUDGE0_API_KEY` | *(empty)* | Optional self-hosted Judge0 (the key is sent as `X-Auth-Token`). A `*.rapidapi.com` URL is ignored because it is paid |
+| `ALLOW_UNSAFE_LOCAL_JUDGE` | `false` | Allow the in-process judge when `NODE_ENV=production`. It is not a security boundary, and it is always off on Vercel |
 | `TRUST_PROXY` | `false` | Read the client IP from `X-Forwarded-For` (rightmost hop). Enable only behind your own reverse proxy |
 | `MIGRATIONS_DIR` | `./database/migrations` | Where SQL migrations are read from (the Docker image uses `/app/migrations`) |
 
 ### Judge modes
 
-| Mode | When | Languages |
+| Mode | When | How code runs |
 | :--- | :--- | :--- |
-| `judge0` | `JUDGE0_API_URL` is set | Python 3, JavaScript (all sample + hidden cases, graded on the server) |
-| `sandbox-vm` / `python-sandbox` | Development, or production with `ALLOW_UNSAFE_LOCAL_JUDGE=true` | JavaScript (memory-capped worker thread), Python 3 (`python -I` subprocess) |
-| `disabled` | Production without Judge0 | Judge endpoints answer `503` |
+| `browser` | Production without Judge0 (the live site) | Web Worker for JavaScript, Pyodide for Python |
+| `judge0` | `JUDGE0_API_URL` points at a self-hosted Judge0 | In Judge0's isolated containers |
+| `sandbox-vm` / `python-sandbox` | Development, or `ALLOW_UNSAFE_LOCAL_JUDGE=true` outside Vercel | A memory-capped worker thread for JavaScript, a `python -I` subprocess for Python |
 
-C++17 and Java do not have a `solve()` harness yet: submissions in those languages are rejected with `422` (local mode still reports real C++ compile errors).
+C++17 and Java have no `solve()` harness yet, so the server rejects those submissions with `422`.
 
----
+## Deployment
 
-## Running Locally
+### Vercel
 
-### 1. Installation
+The frontend and the `/api/*` server deploy together.
 
-Install all project dependencies:
+1. Add Turso from the Vercel Marketplace on the Free plan. It sets `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+2. Set `NODE_ENV=production`, `TRUST_PROXY=true`, `ALLOWED_ORIGINS=https://<your-domain>` and `GEMINI_API_KEY`.
+3. Redeploy. Migrations run on the first request, and `GET /api/healthz` should return `"db": "ok"` and `"judgeMode": "browser"`.
 
-```bash
-# Using pnpm (recommended)
-pnpm install
-
-# Using npm
-npm install
-```
-
-### 2. Development Mode
-
-Start the Vite development server with Hot Module Replacement (HMR):
+### Docker
 
 ```bash
-npm run dev
-```
-
-The app (frontend + API) will be accessible at `http://localhost:5173`.
-
-### 3. Unified Production Server
-
-To run the complete fullstack application (serving the compiled frontend and SQLite API backend on a single port):
-
-```bash
-# Step 1: Build the production bundle and generate prerendered HTML
-npm run build
-
-# Step 2: Launch the production server
-npm start
-```
-
-Access the application at `http://localhost:3001`.
-
-### 4. Database Initialization
-
-The database migrates automatically upon server startup. To execute migrations manually:
-
-```bash
-npm run db:migrate
-```
-
----
-
-## Verification & Testing
-
-The repository includes comprehensive quality gates:
-
-```bash
-# 1. TypeScript Strict Type Checking
-npm run typecheck
-
-# 2. Code Correctness & Accessibility Linting
-npm run lint
-
-# 3. Unit Test Suite (Vitest)
-npm test
-
-# 4. Production Build & Static Prerendering
-npm run build
-```
-
----
-
-## Deployment with Docker
-
-Build and run the application in a standalone Docker container:
-
-```bash
-# Build the Docker image
 docker build -t codecampus:latest .
-
-# Run the container mapping port 3001
-docker run -d -p 3001:3001 --name codecampus-app codecampus:latest
+docker run -d -p 3001:3001 -v codecampus-data:/app/database --name codecampus-app codecampus:latest
 ```
 
-The image is a two-stage Alpine build: dependencies and the frontend are built in the first stage; the runtime stage only contains `server/`, `dist/` and the migrations, and runs as the unprivileged `node` user.
+The image is a two-stage Alpine build. The runtime stage holds only `server/`, `dist/` and the migrations, and runs as the unprivileged `node` user. Migrations live in `/app/migrations`, outside the data volume, so a newer image always applies its new migrations. Behind a reverse proxy, add `-e TRUST_PROXY=true` so rate limits see the real client IP. Code runs in the browser by default; set `JUDGE0_API_URL` to use Judge0, or build with `--build-arg INSTALL_PYTHON=true` and run with `-e ALLOW_UNSAFE_LOCAL_JUDGE=true` for the in-process judge.
 
-- **Persistent data:** mount a volume on `/app/database` (e.g. `-v codecampus-data:/app/database`). Migrations live in `/app/migrations`, outside the volume, so new migrations from a newer image are always applied.
-- **Judging:** set `JUDGE0_API_URL` (and `JUDGE0_API_KEY` if needed). Without it, judge endpoints answer `503`. To use the unsafe local judge anyway, build with `--build-arg INSTALL_PYTHON=true` and run with `-e ALLOW_UNSAFE_LOCAL_JUDGE=true`.
-- **Behind a reverse proxy:** add `-e TRUST_PROXY=true` so rate limits use the real client IP.
+## Project structure
 
----
+```text
+CodeCampus/
+├── .github/workflows/ci.yml   # lint, typecheck, tests on both DB drivers, build, Lighthouse
+├── database/migrations/       # numbered SQL migrations: schema, 65 problems, test cases
+├── e2e/                       # Playwright tests (judge flow, workspace, accessibility)
+├── public/judge/              # in-browser judge workers (JavaScript, Python on Pyodide)
+├── scripts/                   # copy Pyodide into public/, prerender static pages
+├── server/
+│   ├── chat/mentor.js         # NIBI prompt and Gemini call
+│   ├── db/                    # async DB facade, driver selection, migration runner
+│   ├── judge/                 # judge modes, Python harness, server-side grading
+│   ├── routes/                # auth, problems and submissions, community, chat
+│   ├── utils/                 # HTTP helpers, rate limiter, security headers
+│   └── index.js               # HTTP server, API routing, static SPA hosting
+└── src/
+    ├── components/            # UI primitives, workspace, layout
+    ├── i18n/                  # English and Vietnamese strings
+    ├── lib/browserJudge.ts    # runs submissions in Web Workers for the server
+    ├── pages/                 # 13 pages, code-split per route
+    └── test/unit/             # Vitest suites
+```
 
-## Future Improvements
+## Limitations and next steps
 
-1. **C++17 / Java harnesses:** Generate per-problem `solve()` wrappers (typed signatures) so compiled languages can be graded through Judge0.
-2. **Real-time Live Contest Socket:** Implement WebSocket broadcasting for live scoreboard updates and real-time contest announcements.
-3. **OAuth Authentication:** Provide sign-in integrations with GitHub and Google alongside the existing local session system.
-4. **Additional Compilers & Languages:** Expand the judge workspace to support Rust, Go, Java, and C#.
-5. **Submission Telemetry & Flamegraphs:** Introduce execution flamegraphs and memory profiling diagrams to help learners diagnose suboptimal algorithmic solutions.
+- Hidden test inputs are visible to the browser in browser mode (see above).
+- Memory use is not measured in the browser, so it shows as N/A.
+- C++ and Java need per-problem typed `solve()` wrappers before they can be graded.
+- Contests are static pages; a live scoreboard would need WebSockets.
+- Accounts use passwords only; GitHub and Google sign-in are not built yet.
+
+## Team
+
+Built by [tus269](https://github.com/tus269), [SuDick11](https://github.com/SuDick11) and [nhatembo](https://github.com/nhatembo) as a course project for IE104 (Internet and Web Technologies) at UIT.
+
+## License
+
+[MIT](LICENSE)

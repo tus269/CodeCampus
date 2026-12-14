@@ -221,6 +221,7 @@ export const en: Record<string, string> = {
   'workspace.acceptedToastMsg': 'Accepted! Successfully solved #{id} {title}',
   'workspace.acceptedAgainTitle': 'Accepted again — XP was already earned for this problem',
   'workspace.runningSampleMsg': 'Running the sample test cases…',
+  'workspace.browserJudgeLoadingMsg': 'Loading Python in your browser (first run only, a few seconds)…',
   'workspace.backToProblems': '← Problem Set',
   'workspace.submissionsNav': 'Submissions',
   'workspace.academicHintBtn': 'Academic Hint',

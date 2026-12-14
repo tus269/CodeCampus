@@ -38,6 +38,11 @@ jobs:
       - name: 4. Unit Testing (Vitest)
         run: pnpm run test
 
+      - name: 4b. Unit Testing through the libSQL (Turso) driver
+        run: pnpm run test
+        env:
+          DB_DRIVER: libsql
+
       - name: 5. Production Build & Static Prerendering
         run: pnpm run build
 

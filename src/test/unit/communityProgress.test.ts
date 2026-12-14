@@ -19,7 +19,7 @@ describe('Leaderboard, community, contests & learning progress', () => {
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codecampus-p1-persist-'))
     dbPath = path.join(tmpDir, 'persist.sqlite')
-    db = initDatabase(dbPath)
+    db = (await initDatabase(dbPath))
     const apiMiddleware = createApiMiddleware(db)
     const handler = createRequestHandler({
       apiMiddleware,
@@ -42,7 +42,7 @@ describe('Leaderboard, community, contests & learning progress', () => {
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 

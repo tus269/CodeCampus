@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
+import { usableJudge0Url } from '../config/env.js'
 
 const JUDGE0_LANG_IDS = {
   python: 71, // Python 3
@@ -39,21 +40,33 @@ export function verdictToResultCode(verdict) {
 
 /**
  * Local (in-process) judging is allowed outside production, or when explicitly opted in.
+ * Never on Vercel: there the judge would run user code in the same function that holds the
+ * deployment's secrets (AI provider keys, database token), and the local sandboxes are not a
+ * security boundary. Vercel sets VERCEL=1 for every function, so no opt-in can override this.
  */
 export function isLocalJudgeAllowed(env = process.env) {
+  if (env.VERCEL) return false
   return env.NODE_ENV !== 'production' || env.ALLOW_UNSAFE_LOCAL_JUDGE === 'true'
 }
+
+/** Auth header for a self-hosted Judge0 (AUTHN_TOKEN in judge0.conf). */
+export function judge0AuthHeaders(judge0ApiKey) {
+  return judge0ApiKey ? { 'X-Auth-Token': judge0ApiKey } : {}
+}
+
+const toBase64 = (text) => Buffer.from(String(text), 'utf8').toString('base64')
+const fromBase64 = (value) => (value ? Buffer.from(String(value), 'base64').toString('utf8') : '')
 
 /**
  * Load structured test cases from SQLite `problem_test_cases` for a problem.
  */
-export function getProblemTestCases(db, problemId, { sampleOnly = false } = {}) {
+export async function getProblemTestCases(db, problemId, { sampleOnly = false } = {}) {
   const pid = Number(problemId)
   const sql = sampleOnly
     ? 'SELECT case_index, args_json, expected_json, is_sample, compare_mode, description FROM problem_test_cases WHERE problem_id = ? AND is_sample = 1 ORDER BY case_index ASC'
     : 'SELECT case_index, args_json, expected_json, is_sample, compare_mode, description FROM problem_test_cases WHERE problem_id = ? ORDER BY case_index ASC'
 
-  const rows = db.prepare(sql).all(pid)
+  const rows = (await db.all(sql, pid))
   return rows.map((row) => ({
     caseIndex: Number(row.case_index),
     args: JSON.parse(row.args_json),
@@ -325,120 +338,14 @@ export function gradeEnvelope({ envelope, testCases, judgeMode, limitMs }) {
 // Harness programs (only see the code and the argument lists, never expected outputs)
 // ---------------------------------------------------------------------------------------------
 
-// NOTE: embedded in a JS template literal: avoid backslashes and "${" in this Python source.
-const PYTHON_HARNESS = `
-import builtins, inspect, io, json, sys, time
-
-payload = json.loads(sys.stdin.read())
-_nonce = payload['nonce']
-code = payload['code']
-cases = payload['cases']
-_real_stdout = sys.stdout
-
-def _emit(obj):
-    _real_stdout.write(_nonce + json.dumps(obj) + chr(10))
-    _real_stdout.flush()
-
-def _memory_mb():
-    try:
-        import resource
-        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        return round(rss / (1048576.0 if sys.platform == 'darwin' else 1024.0), 1)
-    except Exception:
-        return 0
-
-def _describe(e):
-    try:
-        return type(e).__name__ + ': ' + str(e)
-    except BaseException:
-        return 'Error'
-
-if payload.get('memoryLimitMb'):
-    try:
-        import resource
-        _limit = int(payload['memoryLimitMb']) * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (_limit, _limit))
-    except Exception:
-        pass
-
-ALLOWED_MODULES = {
-    'math', 'collections', 'heapq', 'bisect', 'itertools', 'functools',
-    're', 'string', 'typing', 'copy', 'dataclasses', 'enum',
-    'fractions', 'decimal', 'random', 'statistics', 'array', 'queue', 'operator'
+// Shared with the in-browser Pyodide judge (copied to public/judge/ at build). Read on first use.
+let pythonHarness = null
+function getPythonHarness() {
+  if (pythonHarness === null) {
+    pythonHarness = fs.readFileSync(path.join(JUDGE_DIR, 'python_harness.py'), 'utf8')
+  }
+  return pythonHarness
 }
-
-_orig_import = builtins.__import__
-def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
-    root = name.split('.')[0]
-    if root not in ALLOWED_MODULES:
-        raise ImportError("Module '" + name + "' is not allowed in sandbox")
-    return _orig_import(name, globals, locals, fromlist, level)
-
-SAFE_BUILTINS = {
-    k: getattr(builtins, k)
-    for k in dir(builtins)
-    if k not in ('open', 'eval', 'exec', 'compile', 'input', 'breakpoint', 'help', 'license', 'credits', 'copyright', '__import__')
-}
-SAFE_BUILTINS['__import__'] = _safe_import
-
-# User output goes to a buffer: only nonce-tagged lines written by _emit reach the host.
-sys.stdout = io.StringIO()
-start = time.perf_counter()
-
-def _elapsed():
-    return max(1, int((time.perf_counter() - start) * 1000))
-
-try:
-    compiled = compile(code, 'solution.py', 'exec')
-except SyntaxError as e:
-    _emit({'phase': 'compile', 'detail': 'SyntaxError (line ' + str(e.lineno) + '): ' + str(e.msg)})
-    sys.exit(0)
-
-ns = {'__builtins__': SAFE_BUILTINS}
-try:
-    exec(compiled, ns)
-    solve_fn = None
-    if 'Solution' in ns and isinstance(ns['Solution'], type):
-        inst = ns['Solution']()
-        if hasattr(inst, 'solve') and callable(inst.solve):
-            solve_fn = inst.solve
-    if solve_fn is None and 'solve' in ns and callable(ns['solve']):
-        solve_fn = ns['solve']
-except MemoryError:
-    _emit({'phase': 'oom', 'elapsedMs': _elapsed()})
-    sys.exit(0)
-except BaseException as e:
-    _emit({'phase': 'init', 'detail': _describe(e), 'elapsedMs': _elapsed()})
-    sys.exit(0)
-
-if solve_fn is None:
-    _emit({'phase': 'missing'})
-    sys.exit(0)
-
-try:
-    params = list(inspect.signature(solve_fn).parameters.values())
-    has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
-    max_pos = len([p for p in params if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)])
-except (TypeError, ValueError):
-    has_varargs, max_pos = True, 0
-
-results = []
-for args in cases:
-    args = list(args)
-    if not has_varargs and len(args) > max_pos:
-        args = args[:max_pos]
-    try:
-        actual = solve_fn(*args)
-        results.append({'kind': 'ok', 'json': json.dumps(actual)})
-    except MemoryError:
-        results.append({'kind': 'error', 'message': 'MemoryError: vượt quá giới hạn bộ nhớ'})
-        break
-    except BaseException as e:
-        results.append({'kind': 'error', 'message': _describe(e)[:500]})
-        break
-
-_emit({'phase': 'run', 'results': results, 'elapsedMs': _elapsed(), 'memoryMb': _memory_mb()})
-`
 
 // Plain paths (not URL objects): test environments such as jsdom replace the global URL class.
 const JUDGE_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -561,7 +468,7 @@ async function runPythonLocally({ code, cases, limitMs }) {
   const nonce = newNonce()
   const timeoutMs = Math.max(1500, Math.min(10000, limitMs * Math.max(1, cases.length) + 1000))
   const run = await spawnPythonBinary(
-    ['-I', '-c', PYTHON_HARNESS],
+    ['-I', '-c', getPythonHarness()],
     JSON.stringify({ code, cases, nonce, memoryLimitMb: LOCAL_MEMORY_LIMIT_MB }),
     timeoutMs
   )
@@ -585,20 +492,20 @@ async function runPythonLocally({ code, cases, limitMs }) {
 
 async function runOnJudge0({ lang, code, cases, limitMs, judge0Url, judge0ApiKey }) {
   const nonce = newNonce()
-  const headers = { 'Content-Type': 'application/json' }
-  if (judge0ApiKey) headers['X-Auth-Token'] = judge0ApiKey
+  const headers = { 'Content-Type': 'application/json', ...judge0AuthHeaders(judge0ApiKey) }
 
   // Judge0 CE caps cpu_time_limit at 15 s and wall_time_limit at 20 s by default.
   const cpuSeconds = Math.max(1, Math.min(15, (limitMs * Math.max(1, cases.length)) / 1000 + 1))
-  const endpoint = `${judge0Url.replace(/\/+$/, '')}/submissions?base64_encoded=false&wait=true`
+  // base64 avoids Judge0 rejecting non-ASCII source, input or output
+  const endpoint = `${judge0Url.replace(/\/+$/, '')}/submissions?base64_encoded=true&wait=true`
   const response = await fetch(endpoint, {
     method: 'POST',
     headers,
     signal: AbortSignal.timeout(30_000),
     body: JSON.stringify({
-      source_code: lang === 'python' ? PYTHON_HARNESS : JS_JUDGE0_PROGRAM,
+      source_code: toBase64(lang === 'python' ? getPythonHarness() : JS_JUDGE0_PROGRAM),
       language_id: JUDGE0_LANG_IDS[lang],
-      stdin: JSON.stringify({ code, cases, nonce, limitMs }),
+      stdin: toBase64(JSON.stringify({ code, cases, nonce, limitMs })),
       cpu_time_limit: cpuSeconds,
       wall_time_limit: Math.min(20, cpuSeconds * 2),
       memory_limit: LOCAL_MEMORY_LIMIT_MB * 1024,
@@ -606,12 +513,24 @@ async function runOnJudge0({ lang, code, cases, limitMs, judge0Url, judge0ApiKey
   })
 
   if (!response.ok) {
-    const err = new Error(`Máy chấm Judge0 trả lỗi (${response.status}). Vui lòng thử lại sau.`)
-    err.status = 502
+    // 429 = the Judge0 server is busy (its own rate limit)
+    const err = new Error(
+      response.status === 429
+        ? 'Máy chấm đang quá tải. Vui lòng thử lại sau.'
+        : `Máy chấm Judge0 trả lỗi (${response.status}). Vui lòng thử lại sau.`
+    )
+    err.status = response.status === 429 ? 503 : 502
     throw err
   }
 
-  const data = await response.json()
+  const raw = await response.json()
+  const data = {
+    ...raw,
+    stdout: fromBase64(raw?.stdout),
+    stderr: fromBase64(raw?.stderr),
+    compile_output: fromBase64(raw?.compile_output),
+    message: fromBase64(raw?.message),
+  }
   const statusId = Number(data?.status?.id || 0)
   if (statusId === 5) return { phase: 'tle', elapsedMs: Math.round(Number(data?.time || 0) * 1000) }
   if (statusId === 6) return { phase: 'compile', detail: data?.compile_output || 'Compile Error' }
@@ -684,10 +603,12 @@ export async function evaluateSubmission({
   testCases = [],
   samples = [],
   timeLimitMs = 1000,
-  judge0Url = process.env.JUDGE0_API_URL || '',
+  judge0Url: requestedJudge0Url = process.env.JUDGE0_API_URL || '',
   judge0ApiKey = process.env.JUDGE0_API_KEY || '',
   allowLocalJudge = isLocalJudgeAllowed(),
 }) {
+  // A paid (RapidAPI) Judge0 is never called
+  const judge0Url = usableJudge0Url(requestedJudge0Url)
   const effectiveCases =
     Array.isArray(testCases) && testCases.length > 0
       ? testCases
@@ -756,4 +677,103 @@ export async function evaluateSubmission({
 
   const envelope = await runPythonLocally({ code: trimmed, cases, limitMs })
   return gradeEnvelope({ envelope, testCases: effectiveCases, judgeMode: 'python-sandbox', limitMs })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Browser judging: the visitor's browser runs the code, the server grades the outputs
+// ---------------------------------------------------------------------------------------------
+//
+// On free serverless hosting there is no isolated sandbox to run untrusted code in (Vercel functions
+// hold the deployment's secrets, and hosted Judge0 is paid). In that case the code runs in the
+// submitter's own browser (JavaScript in a Web Worker, Python on Pyodide) against the test inputs,
+// and only the raw outputs come back. Expected outputs never leave the server and grading still
+// happens here, so passing still requires producing the right answers. Trade-off: hidden test
+// inputs reach the browser, so a determined user could hard-code answers for them.
+
+/**
+ * Which judge runs submissions: a configured Judge0, the in-process sandboxes when allowed
+ * (development and tests), otherwise the submitter's browser.
+ */
+export function resolveJudgeMode(env = process.env) {
+  if (usableJudge0Url(env.JUDGE0_API_URL)) return 'judge0'
+  if (env.JUDGE_MODE === 'browser') return 'browser'
+  return isLocalJudgeAllowed(env) ? 'local' : 'browser'
+}
+
+const ENVELOPE_PHASES = new Set(['run', 'compile', 'missing', 'init', 'tle', 'oom', 'crash'])
+const RESULT_KINDS = new Set(['ok', 'error', 'tle'])
+const MAX_OUTPUT_JSON = 64 * 1024
+
+function badClientResult(reason) {
+  const err = new Error(`Kết quả chạy từ trình duyệt không hợp lệ (${reason}).`)
+  err.status = 400
+  return err
+}
+
+const clampNumber = (value, max) => {
+  const n = Number(value)
+  return Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0
+}
+
+/**
+ * Rebuilds an untrusted envelope from the browser with only known fields, types and sizes.
+ * Throws 400 for anything malformed.
+ */
+export function sanitizeClientEnvelope(raw, caseCount) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw badClientResult('định dạng')
+  const phase = String(raw.phase || '')
+  if (!ENVELOPE_PHASES.has(phase)) throw badClientResult('phase')
+  const envelope = {
+    phase,
+    elapsedMs: clampNumber(raw.elapsedMs, 120_000),
+    memoryMb: 0, // the browser cannot measure it reliably; shown as N/A
+  }
+  if (raw.detail !== undefined) envelope.detail = String(raw.detail).slice(0, 2000)
+  if (phase !== 'run') return envelope
+
+  if (!Array.isArray(raw.results) || raw.results.length > caseCount) throw badClientResult('results')
+  envelope.results = raw.results.map((r) => {
+    if (!r || typeof r !== 'object' || !RESULT_KINDS.has(r.kind)) throw badClientResult('result')
+    if (r.kind === 'ok') {
+      if (r.undef === true) return { kind: 'ok', undef: true }
+      const json = String(r.json ?? '')
+      if (json.length > MAX_OUTPUT_JSON) throw badClientResult('output quá lớn')
+      return { kind: 'ok', json }
+    }
+    if (r.kind === 'error') return { kind: 'error', message: String(r.message ?? 'Runtime Error').slice(0, 500) }
+    return { kind: 'tle' }
+  })
+  return envelope
+}
+
+/**
+ * First half of a browser judgement: validates the request and returns what the browser needs to
+ * run (inputs only), or a final verdict when no run is needed (empty code).
+ */
+export function prepareBrowserJudge({ language, code, testCases, timeLimitMs }) {
+  const lang = normalizeLanguage(language)
+  if (lang !== 'python' && lang !== 'javascript') throw unsupportedLanguageError(language)
+  if (!String(code || '').trim()) {
+    return {
+      verdict: makeVerdict('Compile Error', {
+        totalCount: testCases.length,
+        judgeMode: 'browser',
+        detail: 'Mã nguồn không được để trống.',
+      }),
+    }
+  }
+  return {
+    needsClientRun: true,
+    judgeMode: 'browser',
+    language: lang,
+    limitMs: Math.max(50, Math.min(5000, Number(timeLimitMs) || 1000)),
+    cases: testCases.map((tc) => (Array.isArray(tc.args) ? tc.args : [])),
+  }
+}
+
+/** Second half of a browser judgement: grades the outputs the browser reported. */
+export function gradeBrowserResult({ clientResult, testCases, timeLimitMs }) {
+  const envelope = sanitizeClientEnvelope(clientResult, testCases.length)
+  const limitMs = Math.max(50, Math.min(5000, Number(timeLimitMs) || 1000))
+  return gradeEnvelope({ envelope, testCases, judgeMode: 'browser', limitMs })
 }

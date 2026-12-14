@@ -21,7 +21,7 @@ describe('Production routing: SPA pages vs unknown API endpoints', () => {
     fs.mkdirSync(distDir)
     fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><html><body><div id="root"></div></body></html>')
     dbPath = path.join(tmpDir, 'test.sqlite')
-    const db = initDatabase(dbPath)
+    const db = (await initDatabase(dbPath))
     server = http.createServer(
       createRequestHandler({ apiMiddleware: createApiMiddleware(db), distDir, db, allowedOrigins: [] })
     )
@@ -31,7 +31,7 @@ describe('Production routing: SPA pages vs unknown API endpoints', () => {
 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -49,10 +49,8 @@ describe('Production routing: SPA pages vs unknown API endpoints', () => {
     const { problem } = await response.json()
     expect(problem).toMatchObject({ slug: 'binary-search', description: expect.any(String) })
 
-    const db = initDatabase(dbPath)
-    const rows = db
-      .prepare('SELECT args_json, expected_json FROM problem_test_cases WHERE problem_id = ? AND is_sample = 1 ORDER BY case_index')
-      .all(problem.id) as { args_json: string; expected_json: string }[]
+    const db = (await initDatabase(dbPath))
+    const rows = (await db.all('SELECT args_json, expected_json FROM problem_test_cases WHERE problem_id = ? AND is_sample = 1 ORDER BY case_index', problem.id)) as { args_json: string; expected_json: string }[]
     expect(rows.length).toBeGreaterThan(0)
     expect(problem.samples).toEqual(rows.map((row) => ({
       args: JSON.parse(row.args_json),
@@ -73,16 +71,16 @@ describe('Production routing: SPA pages vs unknown API endpoints', () => {
 })
 
 describe('Seed data does not leak into a real deployment', () => {
-  it('a fresh database has no placeholder users', () => {
+  it('a fresh database has no placeholder users', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-seed-'))
     const file = path.join(tmp, 'fresh.sqlite')
     try {
-      const db = initDatabase(file)
-      expect(db.prepare('SELECT COUNT(*) AS c FROM users').get().c).toBe(0)
-      expect(db.prepare("SELECT COUNT(*) AS c FROM users WHERE username = 'alex_chen'").get().c).toBe(0)
+      const db = (await initDatabase(file))
+      expect((await db.get('SELECT COUNT(*) AS c FROM users')).c).toBe(0)
+      expect((await db.get("SELECT COUNT(*) AS c FROM users WHERE username = 'alex_chen'")).c).toBe(0)
       // The problem bank itself is still seeded
-      expect(db.prepare('SELECT COUNT(*) AS c FROM problems').get().c).toBe(65)
-      closeDatabase(file)
+      expect((await db.get('SELECT COUNT(*) AS c FROM problems')).c).toBe(65)
+      await closeDatabase(file)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }

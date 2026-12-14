@@ -20,7 +20,7 @@ describe('Platform API: auth flow, judge & queue', () => {
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codecampus-2e-'))
     dbPath = path.join(tmpDir, 'test.sqlite')
-    const db = initDatabase(dbPath)
+    const db = (await initDatabase(dbPath))
     const apiMiddleware = createApiMiddleware(db)
     const handler = createRequestHandler({
       apiMiddleware,
@@ -43,7 +43,7 @@ describe('Platform API: auth flow, judge & queue', () => {
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -89,13 +89,12 @@ describe('Platform API: auth flow, judge & queue', () => {
     })
   }
 
-  it('enables SQLite WAL mode, busy_timeout >= 5000, and creates sessions table', () => {
-    const db = initDatabase(dbPath)
-    const journalMode = db.prepare('PRAGMA journal_mode').get() as { journal_mode: string }
-    const busyTimeout = db.prepare('PRAGMA busy_timeout').get() as { timeout: number }
-    const sessionsTable = db
-      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sessions'")
-      .get() as { name?: string } | undefined
+  // WAL/busy_timeout are local-file SQLite tuning; Turso (libSQL driver) manages its own storage
+  it.skipIf(process.env.DB_DRIVER === 'libsql')('enables SQLite WAL mode, busy_timeout >= 5000, and creates sessions table', async () => {
+    const db = (await initDatabase(dbPath))
+    const journalMode = (await db.get('PRAGMA journal_mode')) as { journal_mode: string }
+    const busyTimeout = (await db.get('PRAGMA busy_timeout')) as { timeout: number }
+    const sessionsTable = (await db.get("SELECT name FROM sqlite_master WHERE type='table' AND name='sessions'")) as { name?: string } | undefined
 
     expect(journalMode.journal_mode.toLowerCase()).toBe('wal')
     expect(busyTimeout.timeout).toBeGreaterThanOrEqual(5000)
@@ -190,5 +189,10 @@ describe('Platform API: auth flow, judge & queue', () => {
     expect(res.json.status).toBe('ok')
     expect(res.json.db).toBe('ok')
     expect(typeof res.json.uptimeSeconds).toBe('number')
+
+    // Same check under /api for hosts that only route /api/* to the server (Vercel)
+    const apiRes = await reqJson('GET', '/api/healthz')
+    expect(apiRes.status).toBe(200)
+    expect(apiRes.json.db).toBe('ok')
   })
 })

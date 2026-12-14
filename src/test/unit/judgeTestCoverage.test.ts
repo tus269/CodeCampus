@@ -14,14 +14,14 @@ describe('Judge fails closed & every problem has test cases', () => {
   let dbPath: string
   let db: ReturnType<typeof initDatabase>
 
-  beforeAll(() => {
+  beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codecampus-p0-data-'))
     dbPath = path.join(tmpDir, 'p0.sqlite')
-    db = initDatabase(dbPath)
+    db = (await initDatabase(dbPath))
   })
 
-  afterAll(() => {
-    closeDatabase(dbPath)
+  afterAll(async () => {
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -53,12 +53,10 @@ describe('Judge fails closed & every problem has test cases', () => {
     expect(verdict.totalCount).toBe(0)
   })
 
-  it('seeds all 65 frontend problems into SQLite with matching IDs, slugs, and sample+hidden test cases', () => {
+  it('seeds all 65 frontend problems into SQLite with matching IDs, slugs, and sample+hidden test cases', async () => {
     expect(frontendProblems.length).toBe(65)
 
-    const dbProblems = db
-      .prepare('SELECT id, slug FROM problems ORDER BY id ASC')
-      .all() as Array<{ id: number; slug: string }>
+    const dbProblems = (await db.all('SELECT id, slug FROM problems ORDER BY id ASC')) as Array<{ id: number; slug: string }>
     const byId = new Map(dbProblems.map((p) => [Number(p.id), p.slug]))
 
     const missingProblems: string[] = []
@@ -70,7 +68,7 @@ describe('Judge fails closed & every problem has test cases', () => {
         missingProblems.push(`${fe.id}:${fe.slug}`)
         continue
       }
-      const allCases = getProblemTestCases(db, fe.id, { sampleOnly: false })
+      const allCases = (await getProblemTestCases(db, fe.id, { sampleOnly: false }))
       const sampleCases = allCases.filter((c: { isSample: boolean }) => c.isSample)
       const hiddenCases = allCases.filter((c: { isSample: boolean }) => !c.isSample)
       if (sampleCases.length === 0) missingSamples.push(`${fe.id}:${fe.slug}`)
@@ -84,7 +82,7 @@ describe('Judge fails closed & every problem has test cases', () => {
 
   it('grades newly seeded problems accurately (accepts correct code, rejects wrong code)', async () => {
     // Problem #5: Reverse Linked List (represented as array of values)
-    const revCases = getProblemTestCases(db, 5, { sampleOnly: false })
+    const revCases = (await getProblemTestCases(db, 5, { sampleOnly: false }))
     const wrongRev = await evaluateSubmission({
       language: 'JavaScript',
       code: 'function solve(head) { return head; }',
@@ -102,7 +100,7 @@ describe('Judge fails closed & every problem has test cases', () => {
     expect(rightRev.verdict).toBe('Accepted')
 
     // Problem #63: Sliding Window Maximum
-    const swmCases = getProblemTestCases(db, 63, { sampleOnly: false })
+    const swmCases = (await getProblemTestCases(db, 63, { sampleOnly: false }))
     const rightSwm = await evaluateSubmission({
       language: 'Python 3',
       code: `from collections import deque

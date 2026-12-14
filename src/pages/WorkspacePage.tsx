@@ -34,6 +34,7 @@ import {
   localizeTopic,
   useT,
 } from '../i18n'
+import { runInBrowser } from '../lib/browserJudge'
 import { Problem, SubmissionVerdict } from '../types'
 import {
   addSubmission,
@@ -359,14 +360,30 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
     })
 
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ problem_id: problem.id, language, code }),
-      })
+      const post = (extra: Record<string, unknown> = {}) =>
+        fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ problem_id: problem.id, language, code, ...extra }),
+        })
 
-      const data = await res.json().catch(() => ({}))
+      let res = await post()
+      let data = await res.json().catch(() => ({}))
+
+      // Browser judging: the server sent only the test inputs; run them here, post the outputs back
+      if (res.ok && data?.needsClientRun) {
+        const clientResult = await runInBrowser(
+          { language: data.language, code, cases: data.cases, limitMs: data.limitMs },
+          {
+            onLoading: () =>
+              setLastVerdict((prev) => (prev ? { ...prev, detailMsg: t('workspace.browserJudgeLoadingMsg') } : prev)),
+          }
+        )
+        res = await post({ clientResult })
+        data = await res.json().catch(() => ({}))
+      }
+
       if (!res.ok) {
         const errMsg = data?.error || t('workspace.judgeConnErrorMsg')
         setLastVerdict(null)
@@ -389,8 +406,9 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
         verdict === 'Compile Error' || !data.memory_mb ? 'N/A' : `${data.memory_mb} MB`
       const passedStr = String(data.passedCases || '0 / 0')
       const outputStr = String(data.output || '')
+      // The server writes its details in Vietnamese; an Accepted run uses the localized summary instead
       const detailStr = String(
-        data.detail ||
+        (verdict !== 'Accepted' && data.detail) ||
           t('workspace.evalCompleteMsg', {
             id: String(problem.id).padStart(2, '0'),
             title: problemTitle,
@@ -444,11 +462,14 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
         })
         setAllSubmissions(updated)
       }
-    } catch {
+    } catch (err) {
+      // Errors raised in the browser runner (e.g. Pyodide failed to load) carry their own message
+      const message =
+        err instanceof Error && /Pyodide|Python/.test(err.message) ? err.message : t('workspace.judgeConnErrorMsg')
       setRunning(false)
       setLastVerdict(null)
-      setSystemError(t('workspace.judgeConnErrorMsg'))
-      toast.error(t('workspace.judgeConnErrorTitle'), t('workspace.judgeConnErrorMsg'))
+      setSystemError(message)
+      toast.error(t('workspace.judgeConnErrorTitle'), message)
     }
   }
 

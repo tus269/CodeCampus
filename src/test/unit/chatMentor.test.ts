@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { closeDatabase, initDatabase } from '../../../server/db/sqlite.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
-import { processChatTurn } from '../../../server/routes/chat.routes.js'
+import { processChatTurn, reserveMentorRequest } from '../../../server/routes/chat.routes.js'
 // @ts-expect-error - server JS module does not ship .d.ts declarations
 import { sanitizeHistory } from '../../../server/chat/mentor.js'
 
@@ -15,16 +15,15 @@ describe('NIBI mentor', () => {
   let dbPath: string
   let db: ReturnType<typeof initDatabase>
 
-  beforeAll(() => {
+  beforeAll(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'codecampus-mentor-'))
     dbPath = path.join(directory, 'mentor.sqlite')
-    db = initDatabase(dbPath)
+    db = (await initDatabase(dbPath))
   })
 
   beforeEach(() => {
-    vi.stubEnv('OLLAMA_API_KEY', '')
-    vi.stubEnv('OLLAMA_MODEL', '')
     vi.stubEnv('GEMINI_API_KEY', '')
+    vi.stubEnv('GEMINI_DAILY_LIMIT', '1000')
   })
 
   afterEach(() => {
@@ -33,8 +32,8 @@ describe('NIBI mentor', () => {
     vi.restoreAllMocks()
   })
 
-  afterAll(() => {
-    closeDatabase(dbPath)
+  afterAll(async () => {
+    await closeDatabase(dbPath)
     fs.rmSync(directory, { recursive: true, force: true })
   })
 
@@ -46,11 +45,14 @@ describe('NIBI mentor', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('uses real problem context, a bounded transcript and a server-only bearer key', async () => {
+  it('calls only the free Gemini Flash-Lite model, with real context and a server-only key', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'mock-gemini-token')
+    vi.stubEnv('GEMINI_MODEL', 'gemini-3.5-pro')
     vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
+    const example = 'Try checking membership:\n```python\nif key in seen:\n    print(key)\n```'
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
       expect(init.signal).toBeInstanceOf(AbortSignal)
-      return new Response(JSON.stringify({ message: { role: 'assistant', content: 'Check whether the remaining interval shrinks.' } }))
+      return Response.json({ candidates: [{ content: { parts: [{ text: example }] } }] })
     })
     vi.stubGlobal('fetch', fetchMock)
 
@@ -64,62 +66,51 @@ describe('NIBI mentor', () => {
       ],
       language: 'en',
     })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('https://ollama.com/api/chat')
-    expect(new Headers(init.headers).get('authorization')).toBe('Bearer mock-ollama-token')
-    expect(JSON.parse(String(init.body))).toMatchObject({
-      model: 'gemma4:31b',
-      stream: false,
-      messages: [
-        { role: 'system', content: expect.stringContaining('Binary Search') },
-        { role: 'user', content: 'I compare the middle value.' },
-        { role: 'assistant', content: 'What happens to the interval?' },
-        { role: 'user', content: 'Where should I start?' },
-      ],
-    })
-    expect(init.body).not.toContain('mock-ollama-token')
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent')
+    expect(new Headers(init.headers).get('x-goog-api-key')).toBe('mock-gemini-token')
+    const payload = JSON.parse(String(init.body))
+    expect(payload.systemInstruction.parts[0].text).toContain('Binary Search')
+    expect(payload.contents.map((c: { role: string }) => c.role)).toEqual(['user', 'model', 'user'])
+    expect(init.body).not.toContain('mock-gemini-token')
     expect(init.body).not.toContain('untrusted role')
     expect(init.body).not.toContain('starter_code')
-    expect(result).toEqual({ reply: 'Check whether the remaining interval shrinks.', source: 'ollama', messages: [] })
+    expect(result).toEqual({ reply: example, source: 'gemini', model: 'gemini-3.5-flash-lite', messages: [] })
   })
 
-  it('prefers Gemini when both providers are configured and accepts an incomplete code example', async () => {
-    vi.stubEnv('GEMINI_API_KEY', 'mock-legacy-gemini-token')
+  it('never calls a paid provider such as Ollama Cloud', async () => {
     vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
-    vi.stubEnv('GEMINI_MODEL', 'fake-compat-model')
-    const example = 'Try checking membership:\n```python\nif key in seen:\n    print(key)\n```'
-    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
-      Response.json({ candidates: [{ content: { parts: [{ text: example }] } }] })
-    )
+    const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    const result = await processChatTurn(db, { problem_id: 2, message: 'Show me the code example for dictionary membership.' })
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toMatch(/\/models\/fake-compat-model:generateContent$/)
-    expect(new Headers(init.headers).get('x-goog-api-key')).toBe('mock-legacy-gemini-token')
-    expect(result).toMatchObject({ reply: example, source: 'gemini' })
+    await expect(processChatTurn(db, { problem_id: 2, message: 'Any hints?' })).rejects.toMatchObject({ status: 503 })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('uses Gemini Flash-Lite when the primary Flash model is temporarily unavailable', async () => {
+  it('stops at the daily cap, before the free tier quota, without calling Gemini', async () => {
     vi.stubEnv('GEMINI_API_KEY', 'mock-gemini-token')
-    vi.stubEnv('GEMINI_MODEL', 'gemini-3.5-flash')
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const fetchMock = vi.fn(async () =>
-      Response.json({ candidates: [{ content: { parts: [{ text: 'Compare the two bounds.' }] } }] })
-    ).mockResolvedValueOnce(new Response(null, { status: 503 }))
+    vi.stubEnv('GEMINI_DAILY_LIMIT', '0')
+    const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    const result = await processChatTurn(db, { problem_id: 4, message: 'Give me a hint.' })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(result).toMatchObject({ source: 'gemini', model: 'gemini-3.5-flash-lite' })
+    await expect(processChatTurn(db, { problem_id: 2, message: 'Hint?', language: 'en' }))
+      .rejects.toMatchObject({ status: 429, message: expect.stringContaining('free requests') })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // The count is shared through the database: the 3rd request of a 2-per-day cap is refused
+    const used = Number((await db.get('SELECT COALESCE(MAX(requests), 0) AS n FROM ai_usage')).n)
+    const cap = used + 2
+    const results = [await reserveMentorRequest(db, cap), await reserveMentorRequest(db, cap), await reserveMentorRequest(db, cap)]
+    expect(results).toEqual([true, true, false])
   })
 
   it.each([
     ['rate limit', () => new Response(null, { status: 429 })],
     ['provider latency', () => { throw new DOMException('Timed out', 'TimeoutError') }],
     ['invalid JSON', () => new Response('{', { status: 200 })],
-    ['empty answer', () => Response.json({ message: { content: '  ' } })],
-    ['complete entry point', () => Response.json({ message: { content: '```js\nfunction solve() {}\n```' } })],
+    ['empty answer', () => Response.json({ candidates: [{ content: { parts: [{ text: '  ' }] } }] })],
+    ['complete entry point', () => Response.json({ candidates: [{ content: { parts: [{ text: '```js\nfunction solve() {}\n```' }] } }] })],
   ] as const)('reports AI unavailable on %s without inventing a reply', async (_name, response) => {
-    vi.stubEnv('OLLAMA_API_KEY', 'mock-ollama-token')
+    vi.stubEnv('GEMINI_API_KEY', 'mock-gemini-token')
     vi.stubGlobal('fetch', vi.fn(response))
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     await expect(processChatTurn(db, { problem_id: 3, message: 'Give me a hint.', language: 'en' }))

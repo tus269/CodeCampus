@@ -21,7 +21,7 @@ describe('Real Test-Case Database & Grading Engine', () => {
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codecampus-judge-'))
     dbPath = path.join(tmpDir, 'judge.sqlite')
-    db = initDatabase(dbPath)
+    db = (await initDatabase(dbPath))
     const apiMiddleware = createApiMiddleware(db)
     const handler = createRequestHandler({
       apiMiddleware,
@@ -44,7 +44,7 @@ describe('Real Test-Case Database & Grading Engine', () => {
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -77,16 +77,16 @@ describe('Real Test-Case Database & Grading Engine', () => {
     })
   }
 
-  it('seeds SQLite problem_test_cases with both sample and hidden test cases for Two Sum', () => {
-    const allCases = getProblemTestCases(db, 2, { sampleOnly: false })
-    const sampleCases = getProblemTestCases(db, 2, { sampleOnly: true })
+  it('seeds SQLite problem_test_cases with both sample and hidden test cases for Two Sum', async () => {
+    const allCases = (await getProblemTestCases(db, 2, { sampleOnly: false }))
+    const sampleCases = (await getProblemTestCases(db, 2, { sampleOnly: true }))
     expect(allCases.length).toBeGreaterThanOrEqual(4)
     expect(sampleCases.length).toBeGreaterThanOrEqual(2)
     expect(allCases.length).toBeGreaterThan(sampleCases.length)
   })
 
   it('grades JavaScript code against real DB test cases (Accepted vs Wrong Answer vs CE vs RE vs TLE vs Hardcoded)', async () => {
-    const testCases = getProblemTestCases(db, 2, { sampleOnly: false })
+    const testCases = (await getProblemTestCases(db, 2, { sampleOnly: false }))
 
     // 1. Correct Two Sum -> Accepted (all cases passed)
     const correctJs = `
@@ -142,7 +142,7 @@ describe('Real Test-Case Database & Grading Engine', () => {
   }, 30_000) // six sequential worker-thread judgings; generous under a loaded CI runner
 
   it('grades Python 3 code against real DB test cases (Accepted vs Wrong Answer vs Compile Error)', async () => {
-    const testCases = getProblemTestCases(db, 2, { sampleOnly: false })
+    const testCases = (await getProblemTestCases(db, 2, { sampleOnly: false }))
 
     const correctPy = `
 class Solution:

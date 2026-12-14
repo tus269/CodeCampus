@@ -131,6 +131,21 @@ export function buildContentSecurityPolicy({ scriptHashes = [] } = {}) {
 }
 
 /**
+ * CSP for the in-browser judge workers (public/judge/*). A worker gets its policy from its own
+ * script response, so these get one that lets them compile submissions (new Function for
+ * JavaScript, WebAssembly for Pyodide) while the page itself keeps the strict policy. The JS
+ * worker needs no network at all; the Python worker only loads Pyodide from this origin.
+ */
+export function buildJudgeWorkerPolicy(pathname) {
+  const connect = pathname.endsWith('python-worker.mjs') ? "'self'" : "'none'"
+  return [
+    "default-src 'none'",
+    "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'",
+    `connect-src ${connect}`,
+  ].join('; ')
+}
+
+/**
  * Apply the core and companion HTTP security headers to every response.
  */
 export function applySecurityHeaders(

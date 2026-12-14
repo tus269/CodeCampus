@@ -25,7 +25,7 @@ describe('Privacy: no PII in localStorage, data export & account deletion', () =
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codecampus-p1-priv-'))
     dbPath = path.join(tmpDir, 'priv.sqlite')
-    db = initDatabase(dbPath)
+    db = (await initDatabase(dbPath))
     const apiMiddleware = createApiMiddleware(db)
     const handler = createRequestHandler({
       apiMiddleware,
@@ -48,7 +48,7 @@ describe('Privacy: no PII in localStorage, data export & account deletion', () =
     if (server) {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
-    closeDatabase(dbPath)
+    await closeDatabase(dbPath)
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -177,15 +177,15 @@ describe('Privacy: no PII in localStorage, data export & account deletion', () =
     expect(okDel.status).toBe(200)
     expect(okDel.headers['clear-site-data']).toContain('"cookies"')
 
-    expect(db.prepare('SELECT id FROM users WHERE id = ?').get(userId)).toBeUndefined()
+    expect((await db.get('SELECT id FROM users WHERE id = ?', userId))).toBeUndefined()
     expect(
-      (db.prepare('SELECT COUNT(*) AS c FROM submissions WHERE user_id = ?').get(userId) as { c: number }).c
+      ((await db.get('SELECT COUNT(*) AS c FROM submissions WHERE user_id = ?', userId)) as { c: number }).c
     ).toBe(0)
     expect(
-      (db.prepare('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = ?').get(userId) as { c: number }).c
+      ((await db.get('SELECT COUNT(*) AS c FROM chat_messages WHERE user_id = ?', userId)) as { c: number }).c
     ).toBe(0)
     expect(
-      (db.prepare('SELECT COUNT(*) AS c FROM community_posts WHERE user_id = ?').get(userId) as { c: number }).c
+      ((await db.get('SELECT COUNT(*) AS c FROM community_posts WHERE user_id = ?', userId)) as { c: number }).c
     ).toBe(0)
   })
 
