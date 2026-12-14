@@ -406,8 +406,9 @@ function ProblemWorkspace({ problem }: { problem: Problem }) {
         verdict === 'Compile Error' || !data.memory_mb ? 'N/A' : `${data.memory_mb} MB`
       const passedStr = String(data.passedCases || '0 / 0')
       const outputStr = String(data.output || '')
+      // The server writes its details in Vietnamese; an Accepted run uses the localized summary instead
       const detailStr = String(
-        data.detail ||
+        (verdict !== 'Accepted' && data.detail) ||
           t('workspace.evalCompleteMsg', {
             id: String(problem.id).padStart(2, '0'),
             title: problemTitle,
