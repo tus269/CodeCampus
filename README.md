@@ -1,6 +1,7 @@
 # CodeCampus
 
 [![CI](https://github.com/tus269/CodeCampus/actions/workflows/ci.yml/badge.svg)](https://github.com/tus269/CodeCampus/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 An online judge for practicing algorithms in Python and JavaScript, with game-style progression and an AI tutor that gives hints instead of answers. The UI is in English and Vietnamese.
 
@@ -201,3 +202,7 @@ CodeCampus/
 ## Team
 
 Built by [tus269](https://github.com/tus269), [SuDick11](https://github.com/SuDick11) and [nhatembo](https://github.com/nhatembo) as a course project for IE104 (Internet and Web Technologies) at UIT.
+
+## License
+
+[MIT](LICENSE)

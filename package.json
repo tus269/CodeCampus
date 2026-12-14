@@ -1,6 +1,7 @@
 {
   "name": "codecampus-online-judge",
   "private": true,
+  "license": "MIT",
   "version": "1.0.0",
   "description": "CodeCampus Online Judge Platform with SQLite Database & Gemini AI Mentor",
   "type": "module",
